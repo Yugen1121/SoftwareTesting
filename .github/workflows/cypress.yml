@@ -31,7 +31,11 @@ jobs:
       - name: Start backend server
         working-directory: equipment-management-system/src
         run: node server.js &
-
+        
+      - name: Start backend server
+        working-directory: equipment-management-system/src
+        run: npm run migrate
+        
       - name: Start frontend dev server
         working-directory: equipment-management-frontend
         run: npm run dev -- --host 127.0.0.1 --port 5173 &
