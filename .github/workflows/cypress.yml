@@ -7,14 +7,37 @@ on:
     branches: [main]
   workflow_dispatch:
 
+concurrency:
+  group: cypress-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   cypress-e2e:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: equipment_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d equipment_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
 
     env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/equipment_test
+      PORT: 3000
       NODE_ENV: test
-      JWT_SECRET: ${{ secrets.JWT_SECRET || 'ci-test-jwt-secret-change-me' }}
-      
+      # Add every other variable config.js requires. Throwaway values are fine for tests:
+      # JWT_SECRET: test-secret
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -23,6 +46,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            equipment-management-system/package-lock.json
+            equipment-management-frontend/package-lock.json
 
       - name: Install backend & Cypress dependencies
         working-directory: equipment-management-system
@@ -32,20 +59,25 @@ jobs:
         working-directory: equipment-management-frontend
         run: npm ci
 
-      - name: Start backend server
-        working-directory: equipment-management-system/src
-        run: node server.js &
-        
-      - name: Start backend server
-        working-directory: equipment-management-system/src
+      - name: Run database migrations
+        working-directory: equipment-management-system
         run: npm run migrate
-        
+
+      # Uncomment if your signin test needs a pre-existing user:
+      # - name: Seed database
+      #   working-directory: equipment-management-system
+      #   run: npm run seed
+
+      - name: Start backend server
+        working-directory: equipment-management-system/src
+        run: node server.js > "$RUNNER_TEMP/backend.log" 2>&1 &
+
       - name: Start frontend dev server
         working-directory: equipment-management-frontend
-        run: npm run dev -- --host 127.0.0.1 --port 5173 &
+        run: npm run dev -- --host 127.0.0.1 --port 5173 > "$RUNNER_TEMP/frontend.log" 2>&1 &
 
-      - name: Wait for frontend (http://localhost:5173)
-        run: npx wait-on http://localhost:5173 --timeout 60000
+      - name: Wait for backend and frontend
+        run: npx wait-on tcp:127.0.0.1:${{ env.PORT }} http://127.0.0.1:5173 --timeout 60000
 
       - name: Run Cypress E2E tests in Electron
         uses: cypress-io/github-action@v6
@@ -61,6 +93,21 @@ jobs:
         with:
           name: cypress-screenshots
           path: equipment-management-system/cypress/screenshots
+          if-no-files-found: ignore
+
+      - name: Collect server logs
+        if: failure()
+        run: |
+          mkdir -p server-logs
+          cp "$RUNNER_TEMP"/backend.log "$RUNNER_TEMP"/frontend.log server-logs/ || true
+
+      - name: Upload server logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-logs
+          path: server-logs
+          if-no-files-found: ignore
 
       - name: Stop background servers
         if: always()
