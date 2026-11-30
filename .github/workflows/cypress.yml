@@ -35,8 +35,7 @@ jobs:
       DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/equipment_test
       PORT: 3000
       NODE_ENV: test
-      # Add every other variable config.js requires. Throwaway values are fine for tests:
-      # JWT_SECRET: test-secret
+      JWT_SECRET: test-secret
 
     steps:
       - name: Checkout repository
@@ -63,10 +62,6 @@ jobs:
         working-directory: equipment-management-system
         run: npm run migrate
 
-      # Uncomment if your signin test needs a pre-existing user:
-      # - name: Seed database
-      #   working-directory: equipment-management-system
-      #   run: npm run seed
 
       - name: Start backend server
         working-directory: equipment-management-system/src
