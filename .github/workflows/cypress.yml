@@ -11,6 +11,10 @@ jobs:
   cypress-e2e:
     runs-on: ubuntu-latest
 
+    env:
+      NODE_ENV: test
+      JWT_SECRET: ${{ secrets.JWT_SECRET || 'ci-test-jwt-secret-change-me' }}
+      
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
