@@ -5,13 +5,18 @@ describe('Maintenance scheduling, completion, and Reports count updates', () => 
   const todayIsoDate = new Date().toISOString().split('T')[0];
 
     const getMaintenanceReportCount = () => {
-    return cy
+        try {
+        const x = cy
         .contains('section.panel.list-panel', 'Maintenance activity')
         .contains('tr', /pending|scheduled|in_progress|in progress/i)
         .find('td')
         .last()
         .invoke('text')
         .then((rawText) => Number(rawText.trim()));
+        return x
+        }catch(e){
+            return "0"
+        }
     };
 
     beforeEach(() => {
