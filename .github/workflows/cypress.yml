@@ -35,7 +35,7 @@ jobs:
       DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/equipment_test
       PORT: 3000
       NODE_ENV: test
-      JWT_SECRET: test-secret
+      JWT_SECRET: ci-test-secret-do-not-use-in-production-0123456789
 
     steps:
       - name: Checkout repository
