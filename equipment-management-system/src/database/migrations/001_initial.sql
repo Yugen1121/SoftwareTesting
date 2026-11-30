@@ -189,3 +189,18 @@ VALUES
     'available'
 )
 ON CONFLICT (equipment_code) DO NOTHING;
+
+INSERT INTO users (
+    full_name,
+    email,
+    password_hash,
+    role_id,
+    is_active
+)
+VALUES (
+    'System Administrator',
+    'admin@example.com',
+    '$2b$12$Lg2.xc46prBTIJgIee2ABORJV0fXYb4D9.O3PNTgvWelGbXIQc/LW',
+    (SELECT id FROM roles WHERE name = 'admin'),
+    TRUE
+);

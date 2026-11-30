@@ -1,5 +1,5 @@
-const dotenv = require('dotenv');
-dotenv.config();
+const path = require("path")
+require('dotenv').config({ path: path.resolve(__dirname, '../.env') });
 
 const required = ['JWT_SECRET', 'DATABASE_URL'];
 for (const key of required) {

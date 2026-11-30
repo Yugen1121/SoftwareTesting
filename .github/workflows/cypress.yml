@@ -1,0 +1,61 @@
+name: Cypress E2E Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  cypress-e2e:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install backend & Cypress dependencies
+        working-directory: equipment-management-system
+        run: npm ci
+
+      - name: Install frontend dependencies
+        working-directory: equipment-management-frontend
+        run: npm ci
+
+      - name: Start backend server
+        working-directory: equipment-management-system/src
+        run: node server.js &
+
+      - name: Start frontend dev server
+        working-directory: equipment-management-frontend
+        run: npm run dev -- --host 127.0.0.1 --port 5173 &
+
+      - name: Wait for frontend (http://localhost:5173)
+        run: npx wait-on http://localhost:5173 --timeout 60000
+
+      - name: Run Cypress E2E tests in Electron
+        uses: cypress-io/github-action@v6
+        with:
+          working-directory: equipment-management-system
+          install: false
+          browser: electron
+          spec: cypress/e2e/maintenance.cy.js,cypress/e2e/signin.cy.js
+
+      - name: Upload failure screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cypress-screenshots
+          path: equipment-management-system/cypress/screenshots
+
+      - name: Stop background servers
+        if: always()
+        run: |
+          pkill -f "node server.js" || true
+          pkill -f "vite" || true
