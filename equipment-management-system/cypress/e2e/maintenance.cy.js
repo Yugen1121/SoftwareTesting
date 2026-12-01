@@ -14,10 +14,6 @@ describe('Maintenance scheduling, completion, and Reports count updates', () => 
 
   const authHeaders = () => ({ Authorization: `Bearer ${adminToken}` });
 
-  // This hook can run twice: with no `baseUrl` configured, Cypress reloads the spec when the first
-  // cy.visit() goes to a different address, and that reload runs `before` again. So it must be
-  // idempotent: it reuses a prerequisite job that already exists instead of creating a second one
-  // (a variable cannot remember the first one, because the reload resets the spec).
   before(() => {
     cy.request('POST', `${apiUrl}/auth/login`, admin)
       .then((response) => {
@@ -32,7 +28,7 @@ describe('Maintenance scheduling, completion, and Reports count updates', () => 
           prerequisiteJobId = existing.id;
           return;
         }
-        // Use an existing equipment item, or create one if the database has none.
+        // use an existing equipment item or create one if the database has none
         return cy
           .request({ url: `${apiUrl}/equipment`, headers: authHeaders() })
           .then((equipmentResponse) => {
@@ -66,7 +62,7 @@ describe('Maintenance scheduling, completion, and Reports count updates', () => 
       });
   });
 
-  // Remove the prerequisite job from the "scheduled" count again so repeated runs stay tidy.
+  // remove the prerequisite job from the scheduled to not affect repeated runs
   after(() => {
     if (prerequisiteJobId) {
       cy.request({
