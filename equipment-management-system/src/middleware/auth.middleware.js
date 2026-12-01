@@ -13,6 +13,7 @@ module.exports = async (req, res, next) => {
     } catch {
       throw new ApiError(401, 'Invalid or expired authentication token.');
     }
+    if (!/^\d+$/.test(String(payload.sub))) throw new ApiError(401, 'Invalid or expired authentication token.');
     const user = await userRepository.findById(payload.sub);
     if (!user || !user.is_active) throw new ApiError(401, 'User account is unavailable.');
     req.user = { id: user.id, email: user.email, fullName: user.full_name, role: user.role };
