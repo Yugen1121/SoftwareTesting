@@ -30,7 +30,7 @@ describe('Equipment Route Integration Tests', ()=> {
 
     it('Should reject a request without a valid JWT token', async ()=> {
         const response = await request(app)
-        .get('/api/equipment')
+        .get('/api/equipment');
         expect(response.status).toBe(401);
         expect(response.body).toBeDefined();
     });
@@ -62,7 +62,7 @@ describe('Equipment Route Integration Tests', ()=> {
         expect(response.body.data).toBeDefined();
     });
 
-    it('Should reject a role limited request if the user does not have the required role', async ()=> {
+    it('Should reject a role-limited request if the user does not have the required role', async ()=> {
         equipment2 = await createEquipment({ name: 'Test Equipment Creation' });
         const response = await request(app)
         .post('/api/equipment')
@@ -125,4 +125,4 @@ describe('Equipment Route Integration Tests', ()=> {
         expect(response.body).toBeDefined();
     });
 
-})
+});
