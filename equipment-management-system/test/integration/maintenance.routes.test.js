@@ -71,6 +71,11 @@ describe('Maintenance Routes Integration Tests', () => {
     return rows[0].total;
   };
 
+  beforeAll(async () => {
+    // migration does not create the manager role but these routes use it
+    await db.query("INSERT INTO roles(name) VALUES ('manager') ON CONFLICT (name) DO NOTHING");
+  });
+
   beforeEach(async () => {
     await resetDatabase();
     admin = await makeUser('admin', 'Ada Admin');
@@ -82,6 +87,7 @@ describe('Maintenance Routes Integration Tests', () => {
 
   afterAll(async () => {
     await resetDatabase();
+    await db.query("DELETE FROM roles WHERE name = 'manager'");
     await db.pool.end();
   });
 

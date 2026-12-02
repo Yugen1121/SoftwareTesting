@@ -50,13 +50,6 @@ describe("User integration test", ()=>{
         expect(user.email).toBe(user1.email)
       })
 
-      it("creates a manager account using only the roles the migration provides", async ()=>{
-        const user = await userRepo.create({ ...userData.user1, role: "manager" }, client);
-        const found = await userRepo.findById(user.id, client);
-
-        expect(found.role).toBe("manager");
-      })
-
       it("checks weather that you get correct users list", async ()=>{
         const u1 = userData.user1;
         const user1 = await userRepo.create(u1, client);

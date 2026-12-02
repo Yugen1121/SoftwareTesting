@@ -49,6 +49,30 @@ describe('Error middleware unit tests', () => {
     expect(body.message).toBe(expectedMessage);
   });
 
+  it('turns a foreign key violation on a record that is still referenced into a 409', () => {
+    const error = Object.assign(new Error('update or delete on table "equipment" violates foreign key constraint'), {
+      code: '23503',
+      detail: 'Key (id)=(1) is still referenced from table "faults".'
+    });
+
+    const { status, body } = run(error);
+
+    expect(status).toBe(409);
+    expect(body).toEqual({ success: false, message: 'This record cannot be deleted because other records depend on it.' });
+  });
+
+  it('keeps the 400 for a foreign key violation that points at a missing record', () => {
+    const error = Object.assign(new Error('insert or update on table "faults" violates foreign key constraint'), {
+      code: '23503',
+      detail: 'Key (equipment_id)=(999) is not present in table "equipment".'
+    });
+
+    const { status, body } = run(error);
+
+    expect(status).toBe(400);
+    expect(body.message).toBe('The request references a record that does not exist.');
+  });
+
   it('turns a plain Error into a 500 with its message', () => {
     const { status, body } = run(new Error('boom'));
 
