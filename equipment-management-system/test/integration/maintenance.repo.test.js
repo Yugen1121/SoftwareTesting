@@ -17,7 +17,7 @@ describe('Maintenance Repository Integration Tests', () => {
     ...overrides
   });
 
-  // Inserts a record directly so list() tests do not depend on create()/update()
+  // inserts a record directly so list() tests do not depend on create()/update()
   const insertMaintenance = async ({ technicianId = technician.id, scheduledAt, status = 'scheduled', type = 'Inspection' }) => {
     const { rows } = await db.query(
       `INSERT INTO maintenance(equipment_id, technician_id, maintenance_type, scheduled_at, status)
@@ -34,8 +34,7 @@ describe('Maintenance Repository Integration Tests', () => {
   });
 
   afterAll(async () => {
-    // Leave the shared database empty: tests are committed (no rollback), and other test files
-    // (user, report) assume there leftover rows
+    // leave the shared database empty: tests are committed, other test files (user, report) assume there leftover rows
     await resetDatabase();
     await db.pool.end();
   });

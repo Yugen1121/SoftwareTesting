@@ -1,20 +1,3 @@
-/*
- * Integration tests for the status side effects of src/services/booking.service.js
- *
- * What is tested
- *   create, update and cancel against a real PostgreSQL database, focusing on what they do to the
- *   equipment status and the status history: booking that covers the current time, booking in the
- *   future, moving a booking to cover now, and cancelling.
- *
- * Methodologies used
- *   - State transition testing: available -> booked on start, booked -> available on cancel.
- *   - Equivalence partitioning: bookings in the past, covering now, and in the future.
- *   - Fault injection: a failing equipment update must leave the booking unchanged (atomicity).
- *
- * Goal
- *   Prove every change to equipment status caused by a booking is recorded in the history with the
- *   acting user, and that cancelling is all-or-nothing.
- */
 const db = require('../../src/database/connection');
 const bookingService = require('../../src/services/booking.service');
 const equipmentRepo = require('../../src/repositories/equipment.repository');

@@ -23,7 +23,7 @@ describe('Fault Routes Integration Tests', () => {
     return { ...user, role, token: tokenFor(user, role) };
   };
 
-  // Sends request to the real Express app user may be null for an anonymous request
+  // sends request to the real express app user may be null for an anonymous request
   const call = (method, path, user, body) => {
     let req = request(app)[method](path);
     if (user) req = req.set('Authorization', `Bearer ${user.token}`);

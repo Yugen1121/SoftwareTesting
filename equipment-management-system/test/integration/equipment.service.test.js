@@ -1,20 +1,3 @@
-/*
- * Integration tests for src/services/equipment.service.js and src/repositories/equipment.repository.js
- * (deleting equipment that has history, and the search filters)
- *
- * What is tested
- *   remove: deleting equipment that has faults, bookings or maintenance is refused with a clear
- *   409; deleting unused equipment works. list: the % and _ characters in search, location and
- *   category are matched literally instead of acting as SQL wildcards.
- *
- * Methodologies used
- *   - Equivalence partitioning: equipment with and without related records.
- *   - Error guessing: SQL LIKE wildcard characters in user-supplied search text.
- *
- * Goal
- *   Prove a foreign-key failure is reported to the client as a helpful conflict, and that search
- *   text cannot widen a query by accident.
- */
 const db = require('../../src/database/connection');
 const equipmentService = require('../../src/services/equipment.service');
 const { resetDatabase, createUser, createEquipment, hoursFromNow } = require('./helpers/db');

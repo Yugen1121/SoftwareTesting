@@ -40,7 +40,7 @@ describe('Maintenance Service Integration Tests', () => {
     return rows[0].total;
   };
 
-  // Inserts a record directly so list() tests do not depend on create()/update()
+  // inserts a record directly so list() tests do not depend on create()/update()
   const insertMaintenance = async ({ technicianId = technician.id, scheduledAt, status = 'scheduled' }) => {
     const { rows } = await db.query(
       `INSERT INTO maintenance(equipment_id, technician_id, maintenance_type, scheduled_at, status)
