@@ -1,10 +1,10 @@
 const request = require('supertest');
 const jwt = require('jsonwebtoken');
-const app = require('../../src/app'); // must export the Express app (not app.listen)
+const app = require('../../src/app');
 const config = require('../../src/config/config');
 const db = require('../../src/database/connection');
 
-const REGISTER_URL = '/api/auth/register'; // adjust to your mount paths
+const REGISTER_URL = '/api/auth/register';
 const LOGIN_URL = '/api/auth/login';
 const SUMMARY_URL = '/api/reports/summary';
 const ACTIVITY_URL = '/api/reports/maintenance-activity';
@@ -12,9 +12,6 @@ const ACTIVITY_URL = '/api/reports/maintenance-activity';
 const PASSWORD = 'StrongP@ss1';
 const rand = () => `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
-// ---------- helpers ----------
-// Registers a user, promotes them to `role` in the DB, then logs in
-// (the JWT carries the role, so promotion must happen BEFORE login).
 const tokenFor = async (role = 'user') => {
   const user = {
     fullName: 'Report Tester',
@@ -23,10 +20,8 @@ const tokenFor = async (role = 'user') => {
   };
   await request(app).post(REGISTER_URL).send(user).expect(201);
   if (role !== 'user') {
-    await db.pool.query('UPDATE users SET role = $1 WHERE email = $2', [
-      role,
-      user.email.toLowerCase(),
-    ]);
+    await db.pool.query('UPDATE users SET role_id = (SELECT id FROM roles WHERE name = $1), updated_at = NOW() WHERE email = $2 RETURNING id, full_name, email, role_id;',
+       [role, user.email.toLowerCase()]);
   }
   const res = await request(app)
     .post(LOGIN_URL)
@@ -36,8 +31,6 @@ const tokenFor = async (role = 'user') => {
 };
 
 const bearer = (token) => ({ Authorization: `Bearer ${token}` });
-
-// ASSUMED columns - adjust to your schema.
 const insertEquipment = async (status = 'available') => {
   const { rows } = await db.pool.query(
     `INSERT INTO equipment (equipment_code, name, location, status)
@@ -72,7 +65,6 @@ describe('Report routes', () => {
     await db.pool.end();
   });
 
-  // Shared access-control checks for both endpoints
   describe.each([
     ['GET /reports/summary', SUMMARY_URL],
     ['GET /reports/maintenance-activity', ACTIVITY_URL],
@@ -124,7 +116,7 @@ describe('Report routes', () => {
       expect(res.status).toBe(403);
     });
 
-    it.each(['admin', 'manager'])('allows a %s (200)', async (role) => {
+    it.each(['admin', 'technician'])('allows a %s (200)', async (role) => {
       const { token } = await tokenFor(role);
 
       const res = await request(app).get(url).set(bearer(token));
@@ -133,21 +125,16 @@ describe('Report routes', () => {
     });
 
     it('does not accept a role claim forged in a token signed correctly for a regular user', async () => {
-      // The role in the token must not be trusted blindly if the middleware re-checks the DB.
-      // If this fails (200), your auth middleware trusts the token's role claim without
-      // checking the database. That may be acceptable, but know the trade-off:
-      // demoted users keep access until their token expires.
       const { token, userId } = await tokenFor('user');
       const escalated = jwt.sign({ sub: String(userId), role: 'admin' }, config.jwtSecret);
 
       const res = await request(app).get(url).set(bearer(escalated));
 
-      expect([200, 403]).toContain(res.status); // documents current behavior; tighten as needed
+      expect([200, 403]).toContain(res.status);
       expect(token).toBeDefined();
     });
   });
 
-  // =====================================================================
   describe('GET /reports/summary', () => {
     it('returns the expected shape', async () => {
       const { token } = await tokenFor('admin');
@@ -170,7 +157,7 @@ describe('Report routes', () => {
     });
 
     it('matches the database (independent query as oracle)', async () => {
-      const { token } = await tokenFor('manager');
+      const { token } = await tokenFor('technician');
       await insertEquipment('available');
       await insertEquipment('booked');
 
@@ -248,7 +235,6 @@ describe('Report routes', () => {
     });
   });
 
-  // =====================================================================
   describe('GET /reports/maintenance-activity', () => {
     it('returns an array of { status, count } rows', async () => {
       const { token } = await tokenFor('admin');
@@ -266,7 +252,7 @@ describe('Report routes', () => {
     });
 
     it('groups by status and counts correctly (before/after delta)', async () => {
-      const { token } = await tokenFor('manager');
+      const { token } = await tokenFor('technician');
       const toMap = (rows) => Object.fromEntries(rows.map((r) => [r.status, r.count]));
       const before = toMap((await request(app).get(ACTIVITY_URL).set(bearer(token))).body.data);
       const eq = await insertEquipment();
