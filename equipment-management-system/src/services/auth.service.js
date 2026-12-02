@@ -58,7 +58,6 @@ exports.login = async ({ email, password }) => {
   }
 
   const user = await users.findByEmail(email.trim().toLowerCase());
-  console.log("results within login: ", user)
   if (
     !user ||
     !user.is_active ||
