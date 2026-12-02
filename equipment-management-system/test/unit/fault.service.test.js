@@ -11,6 +11,10 @@ jest.mock("../../src/repositories/fault.repository", () => ({
     update: jest.fn()
 }));
 
+jest.mock("../../src/repositories/user.repository", () => ({
+    findById: jest.fn()
+}));
+
 const equipmentRepo = require("../../src/repositories/equipment.repository");
 const faultRepo = require("../../src/repositories/fault.repository");
 const userRepo = require("../../src/repositories/user.repository");
@@ -89,6 +93,46 @@ describe("Fault update test", ()=>{
         expect(faultRepo.update).toHaveBeenCalledWith(1, updateData);
 
         expect(result).toEqual(updatedFault);
+    })
+
+    it("rejects assigning a fault to a normal user", async () => {
+        faultRepo.findById.mockResolvedValue({ id: 1 });
+        userRepo.findById.mockResolvedValue({ id: 5, role: "user" });
+
+        await expect(faultService.update(1, { assignedTo: 5 }))
+            .rejects.toMatchObject({ statusCode: 400 });
+
+        expect(faultRepo.update).not.toHaveBeenCalled();
+    })
+
+    it.each(["technician", "manager", "admin"])("allows assigning a fault to a %s", async (role) => {
+        faultRepo.findById.mockResolvedValue({ id: 1 });
+        userRepo.findById.mockResolvedValue({ id: 5, role });
+        faultRepo.update.mockResolvedValue({ id: 1, assigned_to: 5 });
+
+        const result = await faultService.update(1, { assignedTo: 5 });
+
+        expect(result).toEqual({ id: 1, assigned_to: 5 });
+        expect(faultRepo.update).toHaveBeenCalledWith(1, { assignedTo: 5 });
+    })
+
+    it("leaves an unknown assignee for the database to reject", async () => {
+        faultRepo.findById.mockResolvedValue({ id: 1 });
+        userRepo.findById.mockResolvedValue(null);
+        faultRepo.update.mockResolvedValue({ id: 1 });
+
+        await faultService.update(1, { assignedTo: 999999 });
+
+        expect(faultRepo.update).toHaveBeenCalledWith(1, { assignedTo: 999999 });
+    })
+
+    it("allows clearing the assignee without looking anyone up", async () => {
+        faultRepo.findById.mockResolvedValue({ id: 1 });
+        faultRepo.update.mockResolvedValue({ id: 1, assigned_to: null });
+
+        await faultService.update(1, { assignedTo: null });
+
+        expect(userRepo.findById).not.toHaveBeenCalled();
     })
 
 })

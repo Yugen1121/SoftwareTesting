@@ -1,3 +1,5 @@
+const roleMiddleware = require('../../src/middleware/role.middleware');
+
 const run = (allowedRoles, req) => {
   const next = jest.fn();
   roleMiddleware(...allowedRoles)(req, {}, next);
