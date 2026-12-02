@@ -71,11 +71,6 @@ describe('Maintenance Routes Integration Tests', () => {
     return rows[0].total;
   };
 
-  beforeAll(async () => {
-    // migration does not create the manager role but these routes use it
-    await db.query("INSERT INTO roles(name) VALUES ('manager') ON CONFLICT (name) DO NOTHING");
-  });
-
   beforeEach(async () => {
     await resetDatabase();
     admin = await makeUser('admin', 'Ada Admin');
@@ -87,7 +82,6 @@ describe('Maintenance Routes Integration Tests', () => {
 
   afterAll(async () => {
     await resetDatabase();
-    await db.query("DELETE FROM roles WHERE name = 'manager'");
     await db.pool.end();
   });
 
@@ -136,7 +130,8 @@ describe('Maintenance Routes Integration Tests', () => {
       expect(history[0]).toMatchObject({
         old_status: 'available',
         new_status: 'under_maintenance',
-        reason: 'Maintenance scheduled'
+        reason: 'Maintenance scheduled',
+        changed_by: manager.id
       });
     });
 
@@ -210,17 +205,25 @@ describe('Maintenance Routes Integration Tests', () => {
       expect(res.body.data.map((row) => row.id)).toEqual([pastScheduled.id, pastInProgress.id]);
     });
 
-    // only the exact text "true" filters
-    it('does not treat overdue=TRUE or overdue=1 as a filter and returns every record', async () => {
-      await insertMaintenance({ scheduledAt: hoursFromNow(-48), status: 'scheduled' });
+    it('treats overdue=TRUE and overdue=1 the same as overdue=true', async () => {
+      const overdue = await insertMaintenance({ scheduledAt: hoursFromNow(-48), status: 'scheduled' });
       await insertMaintenance({ scheduledAt: hoursFromNow(24), status: 'scheduled' });
 
       for (const value of ['TRUE', '1']) {
         const res = await call('get', `/api/maintenance?overdue=${value}`, manager);
 
         expect(res.status).toBe(200);
-        expect(res.body.data).toHaveLength(2);
+        expect(res.body.data.map((row) => row.id)).toEqual([overdue.id]);
       }
+    });
+
+    it('returns every record for any other overdue value', async () => {
+      await insertMaintenance({ scheduledAt: hoursFromNow(-48), status: 'scheduled' });
+      await insertMaintenance({ scheduledAt: hoursFromNow(24), status: 'scheduled' });
+
+      const res = await call('get', '/api/maintenance?overdue=no', manager);
+
+      expect(res.body.data).toHaveLength(2);
     });
   });
 
@@ -258,13 +261,14 @@ describe('Maintenance Routes Integration Tests', () => {
       expect(await getHistory()).toHaveLength(1);
     });
 
-    // cancelling does not release the equipment
-    it('leaves the equipment under maintenance when the maintenance is cancelled', async () => {
+    it('puts the equipment back in service when the maintenance is cancelled', async () => {
       const res = await call('patch', `/api/maintenance/${record.id}`, manager, { status: 'cancelled' });
 
       expect(res.status).toBe(200);
       expect(res.body.data.status).toBe('cancelled');
-      expect((await getEquipment()).status).toBe('under_maintenance');
+      expect((await getEquipment()).status).toBe('available');
+      const history = await getHistory();
+      expect(history[1]).toMatchObject({ reason: 'Maintenance cancelled', changed_by: manager.id });
     });
 
     it('returns 404 for a record that does not exist', async () => {

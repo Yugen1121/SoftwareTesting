@@ -222,6 +222,15 @@ describe('Maintenance Repository Integration Tests', () => {
       expect(updated.completed_at).toBeNull();
     });
 
+    it('clears completed_at when a completed record is moved to another status', async () => {
+      await maintenanceRepository.update(record.id, { status: 'completed' });
+
+      const reopened = await maintenanceRepository.update(record.id, { status: 'in_progress' });
+
+      expect(reopened.status).toBe('in_progress');
+      expect(reopened.completed_at).toBeNull();
+    });
+
     it('ignores keys that are not updatable columns and leaves other columns unchanged', async () => {
       const updated = await maintenanceRepository.update(record.id, {
         description: 'Updated',
@@ -242,8 +251,10 @@ describe('Maintenance Repository Integration Tests', () => {
       ).resolves.toBeNull();
     });
 
-    it('rejects an update with no updatable fields with a SQL syntax error', async () => {
-      await expect(maintenanceRepository.update(record.id, {})).rejects.toMatchObject({ code: '42601' });
+    it.each([{}, { unknownKey: 'x' }])('returns the unchanged record when there is nothing to update: %j', async (data) => {
+      const result = await maintenanceRepository.update(record.id, data);
+
+      expect(result).toMatchObject({ id: record.id, status: record.status });
     });
   });
 });

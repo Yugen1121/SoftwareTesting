@@ -166,13 +166,22 @@ describe('Fault Repository Integration Tests', () => {
       expect(updated.resolved_at).toBeNull();
     });
 
-    it('keeps resolved_at when a resolved fault is reopened (current behaviour)', async () => {
+    it.each(['open', 'in_progress'])('clears resolved_at when a resolved fault is moved back to %s', async (status) => {
+      await faultRepository.update(fault.id, { status: 'resolved' });
+
+      const reopened = await faultRepository.update(fault.id, { status });
+
+      expect(reopened.status).toBe(status);
+      expect(reopened.resolved_at).toBeNull();
+    });
+
+    it('keeps resolved_at when a resolved fault is closed', async () => {
       const resolvedFault = await faultRepository.update(fault.id, { status: 'resolved' });
 
-      const reopened = await faultRepository.update(fault.id, { status: 'open' });
+      const closed = await faultRepository.update(fault.id, { status: 'closed' });
 
-      expect(reopened.status).toBe('open');
-      expect(reopened.resolved_at).toEqual(resolvedFault.resolved_at);
+      expect(closed.status).toBe('closed');
+      expect(closed.resolved_at).toEqual(resolvedFault.resolved_at);
     });
 
     it('ignores keys that are not updatable columns and leaves other columns unchanged', async () => {
@@ -201,8 +210,10 @@ describe('Fault Repository Integration Tests', () => {
       ).rejects.toMatchObject({ code: '23503' });
     });
 
-    it('rejects an update with no updatable fields with a SQL syntax error', async () => {
-      await expect(faultRepository.update(fault.id, {})).rejects.toMatchObject({ code: '42601' });
+    it.each([{}, { unknownKey: 'x' }])('returns the unchanged fault when there is nothing to update: %j', async (data) => {
+      const result = await faultRepository.update(fault.id, data);
+
+      expect(result).toMatchObject({ id: fault.id, status: fault.status, severity: fault.severity });
     });
   });
 });

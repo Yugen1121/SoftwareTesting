@@ -87,6 +87,13 @@ describe('Maintenance Service Integration Tests', () => {
       });
     });
 
+    it('records who scheduled the maintenance when a user id is given', async () => {
+      await maintenanceService.create(validMaintenance(), technician.id);
+
+      const history = await getHistory();
+      expect(history[0].changed_by).toBe(technician.id);
+    });
+
     it.each(['booked', 'out_of_service'])(
       'forces equipment that is "%s" into under_maintenance and records the real old status',
       async (status) => {
@@ -227,11 +234,44 @@ describe('Maintenance Service Integration Tests', () => {
       expect(await getHistory()).toHaveLength(1);
     });
 
-    it('leaves the equipment under_maintenance when the maintenance is cancelled', async () => {
-      const updated = await maintenanceService.update(record.id, { status: 'cancelled' });
+    it('cancels the record and returns the equipment to available with a history row', async () => {
+      const updated = await maintenanceService.update(record.id, { status: 'cancelled' }, technician.id);
 
       expect(updated.status).toBe('cancelled');
+      expect((await getEquipment()).status).toBe('available');
+      const history = await getHistory();
+      expect(history).toHaveLength(2);
+      expect(history[1]).toMatchObject({
+        old_status: 'under_maintenance',
+        new_status: 'available',
+        reason: 'Maintenance cancelled',
+        changed_by: technician.id
+      });
+    });
+
+    it('keeps the equipment under_maintenance while another maintenance record is still active', async () => {
+      await maintenanceService.create(validMaintenance({ maintenanceType: 'Second job' }));
+
+      await maintenanceService.update(record.id, { status: 'completed' });
+
       expect((await getEquipment()).status).toBe('under_maintenance');
+      expect(await getHistory()).toHaveLength(2);
+    });
+
+    it('does not release the equipment again when an already finished record is cancelled', async () => {
+      await maintenanceService.update(record.id, { status: 'completed' });
+      await db.query("UPDATE equipment SET status = 'under_maintenance' WHERE id = $1", [equipment.id]);
+
+      await maintenanceService.update(record.id, { status: 'cancelled' });
+
+      expect((await getEquipment()).status).toBe('under_maintenance');
+    });
+
+    it('records who completed the maintenance in the status history', async () => {
+      await maintenanceService.update(record.id, { status: 'completed' }, technician.id);
+
+      const history = await getHistory();
+      expect(history[1].changed_by).toBe(technician.id);
     });
 
     it('propagates a database error and changes nothing', async () => {
@@ -243,14 +283,16 @@ describe('Maintenance Service Integration Tests', () => {
       expect((await getEquipment()).status).toBe('under_maintenance');
     });
 
-    it('leaves the record completed but the equipment under_maintenance when the second transaction fails', async () => {
-      jest.spyOn(db, 'withTransaction').mockRejectedValueOnce(new Error('boom'));
+    it('rolls the record back when the equipment step fails, so the two never disagree', async () => {
+      const equipmentRepo = require('../../src/repositories/equipment.repository');
+      jest.spyOn(equipmentRepo, 'updateStatus').mockRejectedValueOnce(new Error('boom'));
 
       await expect(
         maintenanceService.update(record.id, { status: 'completed' })
       ).rejects.toThrow('boom');
 
-      expect((await getMaintenance(record.id)).status).toBe('completed');
+      expect((await getMaintenance(record.id)).status).toBe('scheduled');
+      expect((await getMaintenance(record.id)).completed_at).toBeNull();
       expect((await getEquipment()).status).toBe('under_maintenance');
     });
   });
