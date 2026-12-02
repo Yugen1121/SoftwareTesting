@@ -12,6 +12,9 @@ module.exports = (error, req, res, next) => {
   } else if (error.code === '23505') {
     status = 409;
     message = 'A record with that unique value already exists.';
+  } else if (error.code === '23503' && /is still referenced/.test(error.detail)) {
+    status = 409;
+    message = 'This record cannot be deleted because other records depend on it.';
   } else if (error.code === '23503') {
     status = 400;
     message = 'The request references a record that does not exist.';
