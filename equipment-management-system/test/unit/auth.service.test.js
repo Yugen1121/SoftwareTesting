@@ -216,11 +216,10 @@ describe("Auth Service unit test for Login", ()=>{
             password_hash: hashedPassword
         }
 
-        console.log(0, user.password_hash)
         users.findByEmail.mockResolvedValue(
                 user
         )
-        console.log("Mock result within it:", await users.findByEmail(user.email));
+        
         const response = await auth.login({
             email: user.email, password: user.password})
 
