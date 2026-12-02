@@ -1,18 +1,3 @@
-/*
- * Integration tests for src/middleware/error.middleware.js (foreign key violations on delete)
- *
- * What is tested
- *   Deleting equipment through the API when other records still depend on it, so that a real
- *   PostgreSQL foreign key error reaches the error middleware.
- *
- * Methodologies used
- *   - Equivalence partitioning: equipment with a fault, a booking or a maintenance record, and
- *     equipment with no related records.
- *
- * Goal
- *   Prove the real database error is recognised and reported as a conflict, and that the
- *   equipment is kept.
- */
 const request = require('supertest');
 const jwt = require('jsonwebtoken');
 const db = require('../../src/database/connection');
