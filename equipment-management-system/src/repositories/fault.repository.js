@@ -22,9 +22,11 @@ exports.list = async (status) => {
 exports.update = async (id, d) => {
   const map = { assignedTo:'assigned_to', status:'status', severity:'severity', description:'description' };
   const keys = Object.keys(d).filter(k => map[k]);
+  if (!keys.length) return exports.findById(id);
   const vals = keys.map(k => d[k]);
   const sets = keys.map((k,i) => `${map[k]}=$${i+1}`);
   if (d.status === 'resolved') { vals.push(new Date()); sets.push(`resolved_at=$${vals.length}`); }
+  else if (d.status === 'open' || d.status === 'in_progress') { sets.push('resolved_at=NULL'); }
   vals.push(id);
   const { rows } = await db.query(`UPDATE faults SET ${sets.join(',')} WHERE id=$${vals.length} RETURNING *`, vals);
   return rows[0] || null;

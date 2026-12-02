@@ -7,9 +7,16 @@ exports.create = async (d, client = db) => {
   );
   return rows[0];
 };
-exports.findById = async (id) => {
-  const { rows } = await db.query('SELECT * FROM maintenance WHERE id=$1',[id]);
+exports.findById = async (id, client = db, lock = false) => {
+  const { rows } = await client.query(`SELECT * FROM maintenance WHERE id=$1 ${lock ? 'FOR UPDATE' : ''}`,[id]);
   return rows[0] || null;
+};
+exports.hasOtherActive = async (equipmentId, excludeId, client = db) => {
+  const { rows } = await client.query(
+    `SELECT 1 FROM maintenance WHERE equipment_id=$1 AND id<>$2 AND status IN ('scheduled','in_progress') LIMIT 1`,
+    [equipmentId, excludeId]
+  );
+  return rows.length > 0;
 };
 exports.list = async ({ overdue = false } = {}) => {
   const { rows } = await db.query(
@@ -21,13 +28,15 @@ exports.list = async ({ overdue = false } = {}) => {
   );
   return rows;
 };
-exports.update = async (id, d) => {
+exports.update = async (id, d, client = db) => {
   const map = { technicianId:'technician_id', maintenanceType:'maintenance_type', description:'description', scheduledAt:'scheduled_at', status:'status' };
   const keys = Object.keys(d).filter(k => map[k]);
+  if (!keys.length) return exports.findById(id, client);
   const vals = keys.map(k => d[k]);
   const sets = keys.map((k,i) => `${map[k]}=$${i+1}`);
   if (d.status === 'completed') { vals.push(new Date()); sets.push(`completed_at=$${vals.length}`); }
+  else if (d.status) { sets.push('completed_at=NULL'); }
   vals.push(id);
-  const { rows } = await db.query(`UPDATE maintenance SET ${sets.join(',')} WHERE id=$${vals.length} RETURNING *`, vals);
+  const { rows } = await client.query(`UPDATE maintenance SET ${sets.join(',')} WHERE id=$${vals.length} RETURNING *`, vals);
   return rows[0] || null;
 };
