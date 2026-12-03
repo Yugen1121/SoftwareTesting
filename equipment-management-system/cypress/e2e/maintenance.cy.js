@@ -1,141 +1,251 @@
-describe('Maintenance scheduling, completion, and Reports count updates', () => {
-  const baseUrl = 'http://localhost:5173';
-  const workDescription = `Cypress preventive check ${Date.now()}`;
-
-  const todayIsoDate = new Date().toISOString().split('T')[0];
-
-  // The Reports page only shows a "scheduled" row when at least one scheduled job exists, and a
-  // fresh database (such as the one GitHub Actions starts from) has none. So the spec creates its
-  // own prerequisite data through the backend API instead of relying on what is already there.
+describe('Maintenance scheduling, status updates and Reports updates', () => {
   const apiUrl = 'http://localhost:3000/api';
   const admin = { email: 'admin@example.com', password: 'Admin@123' };
+  const codePrefix = `E2E-MT-${Date.now()}`;
+  const pastDateMessage = 'Maintenance cannot be scheduled for a past date.';
   let adminToken;
-  let prerequisiteJobId;
+  let adminUser;
+  let equipmentNumber = 0;
 
-  const authHeaders = () => ({ Authorization: `Bearer ${adminToken}` });
+  const visitSignedIn = (path) =>
+    cy.visit(path, {
+      onBeforeLoad(win) {
+        win.localStorage.setItem('equiply_token', adminToken);
+        win.localStorage.setItem('equiply_user', JSON.stringify(adminUser));
+      }
+    });
+
+  const apiRequest = (method, path, body, options = {}) =>
+    cy.request({
+      method,
+      url: `${apiUrl}${path}`,
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body,
+      ...options
+    });
+
+  const localDate = (offsetDays = 0) => {
+    const date = new Date();
+    date.setDate(date.getDate() + offsetDays);
+    return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  };
+
+  const nineAm = (offsetDays) => new Date(`${localDate(offsetDays)}T09:00:00`).toISOString();
+
+  const createEquipment = () => {
+    equipmentNumber += 1;
+    const code = `${codePrefix}-${equipmentNumber}`;
+    return apiRequest('POST', '/equipment', { equipmentCode: code, name: `Cypress rig ${code}`, location: 'Lab' })
+      .then((response) => ({ id: response.body.data.id, code }));
+  };
+
+  const createJob = (equipmentId, description) =>
+    apiRequest('POST', '/maintenance', {
+      equipmentId,
+      maintenanceType: 'inspection',
+      description,
+      scheduledAt: nineAm(1)
+    }).then((response) => response.body.data.id);
+
+  const setJobStatus = (jobId, status) => apiRequest('PATCH', `/maintenance/${jobId}`, { status });
+
+  const readReports = () => {
+    visitSignedIn('/reports');
+    cy.contains('.stat-card', 'Available equipment')
+      .find('.stat-value')
+      .should(($value) => {
+        expect($value.text().trim()).to.match(/^\d+$/);
+      });
+    return cy.get('body').then(($body) => {
+      const available = Number($body.find('.stat-card:contains("Available equipment") .stat-value').text().trim());
+      const rows = $body.find('section.list-panel tbody tr').toArray();
+      const count = (status) => {
+        const row = rows.find((tr) => tr.cells[0].textContent.trim() === status);
+        return row ? Number(row.cells[1].textContent.trim()) : 0;
+      };
+      return {
+        available,
+        scheduled: count('Scheduled'),
+        inProgress: count('In Progress'),
+        completed: count('Completed'),
+        cancelled: count('Cancelled')
+      };
+    });
+  };
+
+  const openScheduleForm = (equipmentId, description, date) => {
+    visitSignedIn('/maintenance');
+    cy.contains('button', 'Schedule maintenance').click();
+    cy.get('.modal').within(() => {
+      cy.get('select').eq(0).select(String(equipmentId));
+      cy.get('select').eq(1).select('preventive');
+      cy.get('textarea').type(description);
+      cy.get('input[type="date"]').type(date);
+      cy.contains('button', 'Schedule job').click();
+    });
+  };
+
+  const scheduleThroughForm = (equipmentId, description) => {
+    openScheduleForm(equipmentId, description, localDate());
+    cy.get('.modal').should('not.exist');
+  };
+
+  const expectJobStatus = (description, status) => {
+    visitSignedIn('/maintenance');
+    cy.contains('tr', description).find('.status').should('have.text', status);
+  };
+
+  const expectEquipmentStatus = (code, status) => {
+    visitSignedIn('/equipment');
+    cy.contains('tr', code).find('.status').should('have.text', status);
+  };
+
+  const markComplete = (description) => {
+    visitSignedIn('/maintenance');
+    cy.contains('tr', description).contains('button', 'Mark complete').click();
+    cy.contains('tr', description).find('.status').should('have.text', 'Completed');
+    cy.contains('tr', description).contains('button', 'Mark complete').should('not.exist');
+  };
 
   before(() => {
-    cy.request('POST', `${apiUrl}/auth/login`, admin)
-      .then((response) => {
-        adminToken = response.body.data.token;
-      })
-      .then(() => cy.request({ url: `${apiUrl}/maintenance`, headers: authHeaders() }))
-      .then((response) => {
-        const existing = response.body.data.find(
-          (job) => job.maintenance_type === 'Prerequisite job' && job.status === 'scheduled'
-        );
-        if (existing) {
-          prerequisiteJobId = existing.id;
-          return;
-        }
-        // use an existing equipment item or create one if the database has none
-        return cy
-          .request({ url: `${apiUrl}/equipment`, headers: authHeaders() })
-          .then((equipmentResponse) => {
-            const rows = equipmentResponse.body.data.rows;
-            if (rows.length) return rows[0].id;
-            return cy
-              .request({
-                method: 'POST',
-                url: `${apiUrl}/equipment`,
-                headers: authHeaders(),
-                body: { equipmentCode: 'E2E-001', name: 'E2E Equipment', location: 'Lab' }
-              })
-              .then((created) => created.body.data.id);
-          })
-          .then((equipmentId) =>
-            cy.request({
-              method: 'POST',
-              url: `${apiUrl}/maintenance`,
-              headers: authHeaders(),
-              body: {
-                equipmentId,
-                maintenanceType: 'Prerequisite job',
-                description: 'Created by the Cypress spec so the Reports table has a scheduled row',
-                scheduledAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
-              }
-            })
-          )
-          .then((created) => {
-            prerequisiteJobId = created.body.data.id;
-          });
-      });
+    cy.request('POST', `${apiUrl}/auth/login`, admin).then((response) => {
+      adminToken = response.body.data.token;
+      adminUser = response.body.data.user;
+    });
   });
 
-  // remove the prerequisite job from the scheduled to not affect repeated runs
   after(() => {
-    if (prerequisiteJobId) {
-      cy.request({
-        method: 'PATCH',
-        url: `${apiUrl}/maintenance/${prerequisiteJobId}`,
-        headers: authHeaders(),
-        body: { status: 'completed' }
-      });
-    }
+    apiRequest('GET', '/maintenance').then((response) => {
+      response.body.data
+        .filter((job) => job.equipment_code.startsWith(codePrefix) && ['scheduled', 'in_progress'].includes(job.status))
+        .forEach((job) => setJobStatus(job.id, 'cancelled'));
+    });
   });
 
-    const getMaintenanceReportCount = () => {
-    return cy
-        .contains('section.panel.list-panel', 'Maintenance activity')
-        .contains('tr', /pending|scheduled|in_progress|in progress/i)
-        .find('td')
-        .last()
-        .invoke('text')
-        .then((rawText) => Number(rawText.trim()));
-    };
+  it('schedules maintenance, verifies count in Reports, marks complete, and verifies updated count', () => {
+    const description = `Cypress preventive check ${Date.now()}`;
 
-    beforeEach(() => {
+    createEquipment().then((equipment) => {
+      readReports().then((initial) => {
+        scheduleThroughForm(equipment.id, description);
+        cy.contains('tr', description).should('be.visible');
 
-        cy.visit(`${baseUrl}/login`);
-        cy.get('input[type="email"]').clear().type('admin@example.com');
-        cy.get('input[type="password"]').clear().type('Admin@123');
-        cy.contains('button', 'Sign in').click()
+        readReports().its('scheduled').should('eq', initial.scheduled + 1);
 
-        cy.url().should('not.include', '/login');
+        markComplete(description);
+
+        readReports().its('scheduled').should('eq', initial.scheduled);
+      });
     });
+  });
 
-        it('schedules maintenance, verifies count in Reports, marks complete, and verifies updated count', () => {
-    cy.visit(`${baseUrl}/reports`);
+  it('registers equipment for maintenance and updates its status and the reports until it is completed', () => {
+    const description = `Cypress register rig ${Date.now()}`;
 
-    getMaintenanceReportCount().then((initialPendingCount) => {
-        cy.visit(`${baseUrl}/maintenance`);
-        cy.contains('button', 'Schedule maintenance').click();
+    createEquipment().then((equipment) => {
+      expectEquipmentStatus(equipment.code, 'Available');
 
-        cy.get('.modal').within(() => {
-        cy.get('select').eq(0).find('option').eq(1).invoke('val').then((equipmentVal) => {
-            expect(equipmentVal, 'at least one equipment item exists').to.be.ok;
-            cy.get('select').eq(0).select(equipmentVal);
+      readReports().then((initial) => {
+        scheduleThroughForm(equipment.id, description);
+
+        expectJobStatus(description, 'Scheduled');
+        expectEquipmentStatus(equipment.code, 'Under Maintenance');
+        readReports().should('deep.equal', {
+          ...initial,
+          scheduled: initial.scheduled + 1,
+          available: initial.available - 1
         });
 
-        cy.get('select').eq(1).select('preventive');
-        cy.get('textarea').type(workDescription);
-        cy.get('input[type="date"]').type(todayIsoDate);
-        cy.contains('button', 'Schedule job').click();
-        });
+        markComplete(description);
 
-        cy.get('.modal').should('not.exist');
-        cy.contains('tr', workDescription).should('be.visible');
-
-        cy.visit(`${baseUrl}/reports`);
-        getMaintenanceReportCount().then((updatedCount) => {
-        expect(updatedCount).to.eq(initialPendingCount + 1);
-        });
-
-        cy.visit(`${baseUrl}/maintenance`);
-        cy.contains('tr', workDescription)
-        .should('be.visible')
-        .within(() => {
-            cy.contains('button', 'Mark complete').click();
-        });
-
-        cy.contains('tr', workDescription).within(() => {
-        cy.contains(/completed/i).should('be.visible');
-        });
-
-        cy.visit(`${baseUrl}/reports`);
-        getMaintenanceReportCount().then((finalCount) => {
-        expect(finalCount).to.eq(initialPendingCount);
-        });
+        expectEquipmentStatus(equipment.code, 'Available');
+        readReports().should('deep.equal', { ...initial, completed: initial.completed + 1 });
+      });
     });
+  });
+
+  it('does not allow equipment to be registered for maintenance on a past date', () => {
+    const description = `Cypress backdated work ${Date.now()}`;
+
+    createEquipment().then((equipment) => {
+      readReports().then((initial) => {
+        openScheduleForm(equipment.id, description, localDate(-1));
+
+        cy.get('.modal input[type="date"]').should(($input) => {
+          expect($input[0].validity.rangeUnderflow).to.equal(true);
+        });
+        cy.get('.modal').should('be.visible');
+
+        apiRequest(
+          'POST',
+          '/maintenance',
+          { equipmentId: equipment.id, maintenanceType: 'preventive', description, scheduledAt: nineAm(-1) },
+          { failOnStatusCode: false }
+        ).then((response) => {
+          expect(response.status).to.equal(400);
+          expect(response.body.message).to.equal(pastDateMessage);
+        });
+
+        apiRequest('GET', '/maintenance').then((response) => {
+          expect(response.body.data.filter((job) => job.description === description)).to.have.length(0);
+        });
+        expectEquipmentStatus(equipment.code, 'Available');
+        readReports().should('deep.equal', initial);
+      });
     });
+  });
+
+  it('shows a job that is in progress and lets it be completed', () => {
+    const description = `Cypress underway job ${Date.now()}`;
+
+    createEquipment().then((equipment) => {
+      readReports().then((initial) => {
+        createJob(equipment.id, description).then((jobId) => setJobStatus(jobId, 'in_progress'));
+
+        expectJobStatus(description, 'In Progress');
+        expectEquipmentStatus(equipment.code, 'Under Maintenance');
+        readReports().should('deep.equal', {
+          ...initial,
+          inProgress: initial.inProgress + 1,
+          available: initial.available - 1
+        });
+
+        markComplete(description);
+
+        expectEquipmentStatus(equipment.code, 'Available');
+        readReports().should('deep.equal', { ...initial, completed: initial.completed + 1 });
+      });
+    });
+  });
+
+  it('shows a cancelled job and returns the equipment to available', () => {
+    const description = `Cypress dropped job ${Date.now()}`;
+
+    createEquipment().then((equipment) => {
+      readReports().then((initial) => {
+        createJob(equipment.id, description).then((jobId) => setJobStatus(jobId, 'cancelled'));
+
+        expectJobStatus(description, 'Cancelled');
+        cy.contains('tr', description).contains('button', 'Mark complete').should('not.exist');
+        expectEquipmentStatus(equipment.code, 'Available');
+        readReports().should('deep.equal', { ...initial, cancelled: initial.cancelled + 1 });
+      });
+    });
+  });
+
+  it('keeps equipment under maintenance until every job on it is finished', () => {
+    const first = `Cypress first of two ${Date.now()}`;
+    const second = `Cypress second of two ${Date.now()}`;
+
+    createEquipment().then((equipment) => {
+      createJob(equipment.id, first);
+      createJob(equipment.id, second);
+
+      markComplete(first);
+      expectEquipmentStatus(equipment.code, 'Under Maintenance');
+
+      markComplete(second);
+      expectEquipmentStatus(equipment.code, 'Available');
+    });
+  });
 });
