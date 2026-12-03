@@ -220,4 +220,61 @@ describe('Booking Service Integration Tests', () => {
       expect((await getBooking(booking.id)).end_at).toEqual(booking.end_at);
     });
   });
+
+  describe('cancel', () => {
+    it('cancels a future booking without touching the equipment', async () => {
+      const booking = await insertBooking();
+
+      const res = await call('delete', `/api/bookings/${booking.id}`, alice);
+
+      expect(res.status).toBe(200);
+      expect((await getBooking(booking.id)).status).toBe('cancelled');
+      expect((await getEquipment()).status).toBe('available');
+      expect(await getHistory()).toHaveLength(0);
+    });
+
+    it('frees booked equipment and records the change when an active booking is cancelled', async () => {
+      const booking = await insertBooking({ startAt: hoursFromNow(-1), endAt: hoursFromNow(1) });
+      await setEquipmentStatus('booked');
+
+      await call('delete', `/api/bookings/${booking.id}`, alice);
+
+      expect((await getEquipment()).status).toBe('available');
+      expect(await getHistory()).toMatchObject([
+        { old_status: 'booked', new_status: 'available', changed_by: alice.id, reason: 'Booking cancelled' }
+      ]);
+    });
+
+    it('does not let a user cancel someone else\'s booking', async () => {
+      const booking = await insertBooking();
+
+      const res = await call('delete', `/api/bookings/${booking.id}`, bob);
+
+      expect(res.status).toBe(403);
+      expect((await getBooking(booking.id)).status).toBe('confirmed');
+    });
+
+    it('returns 404 for a missing booking and 409 for one already cancelled', async () => {
+      const cancelledBooking = await insertBooking({ status: 'cancelled' });
+
+      const missingRes = await call('delete', '/api/bookings/999999', alice);
+      const cancelledRes = await call('delete', `/api/bookings/${cancelledBooking.id}`, alice);
+
+      expect(missingRes.status).toBe(404);
+      expect(cancelledRes.status).toBe(409);
+      expect(cancelledRes.body.message).toBe('Booking is not active.');
+    });
+
+    it('leaves the booking cancelled but the equipment booked when the second transaction fails', async () => {
+      const booking = await insertBooking({ startAt: hoursFromNow(-1), endAt: hoursFromNow(1) });
+      await setEquipmentStatus('booked');
+      jest.spyOn(db, 'withTransaction').mockRejectedValueOnce(new Error('boom'));
+
+      const res = await call('delete', `/api/bookings/${booking.id}`, alice);
+
+      expect(res.status).toBe(500);
+      expect((await getBooking(booking.id)).status).toBe('cancelled');
+      expect((await getEquipment()).status).toBe('booked');
+    });
+  });
 });
