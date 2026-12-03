@@ -6,7 +6,14 @@ const ApiError = require('../utils/ApiError');
 const releasingStatuses = { completed: 'Maintenance completed', cancelled: 'Maintenance cancelled' };
 const activeStatuses = ['scheduled', 'in_progress'];
 
+const rejectPastDate = (scheduledAt) => {
+  if (new Date(scheduledAt) < new Date().setHours(0, 0, 0, 0)) {
+    throw new ApiError(400, 'Maintenance cannot be scheduled for a past date.');
+  }
+};
+
 exports.create = async (data, userId = null) => db.withTransaction(async (client) => {
+  rejectPastDate(data.scheduledAt);
   const item = await equipmentRepo.findById(data.equipmentId, client, true);
   if (!item) throw new ApiError(404, 'Equipment not found.');
   const maintenance = await repo.create(data, client);
@@ -19,6 +26,7 @@ exports.create = async (data, userId = null) => db.withTransaction(async (client
 });
 exports.list = (filters) => repo.list(filters);
 exports.update = async (id, data, userId = null) => db.withTransaction(async (client) => {
+  if (data.scheduledAt) rejectPastDate(data.scheduledAt);
   const existing = await repo.findById(id, client, true);
   if (!existing) throw new ApiError(404, 'Maintenance record not found.');
   const updated = await repo.update(id, data, client);
