@@ -83,4 +83,57 @@ describe('Booking Service Integration Tests', () => {
     await resetDatabase();
     await db.pool.end();
   });
+
+  describe('create', () => {
+    it('creates a confirmed booking for the logged in user, ignoring a userId from the client', async () => {
+      const res = await call('post', '/api/bookings', alice, validBody({ userId: bob.id }));
+
+      expect(res.status).toBe(201);
+      expect(res.body.data).toMatchObject({ equipment_id: equipment.id, user_id: alice.id, status: 'confirmed' });
+      expect((await getEquipment()).status).toBe('available');
+    });
+
+    it('marks the equipment as booked when the booking has already started', async () => {
+      const res = await call('post', '/api/bookings', alice, validBody({ startAt: hoursFromNow(-1).toISOString() }));
+
+      expect(res.status).toBe(201);
+      expect((await getEquipment()).status).toBe('booked');
+    });
+
+    it('returns 404 for equipment that does not exist', async () => {
+      const res = await call('post', '/api/bookings', alice, validBody({ equipmentId: 999999 }));
+
+      expect(res.status).toBe(404);
+      expect(res.body.message).toBe('Equipment not found.');
+    });
+
+    it.each(['booked', 'under_maintenance', 'out_of_service'])('rejects equipment that is "%s" with 409', async (status) => {
+      await setEquipmentStatus(status);
+
+      const res = await call('post', '/api/bookings', alice, validBody());
+
+      expect(res.status).toBe(409);
+      expect(res.body.message).toBe('Equipment is not currently available.');
+      expect(await countBookings()).toBe(0);
+    });
+
+    it('rejects a booking that overlaps an existing confirmed booking', async () => {
+      await insertBooking({ userId: bob.id });
+
+      const res = await call('post', '/api/bookings', alice, validBody({ startAt: hoursFromNow(25).toISOString(), endAt: hoursFromNow(27).toISOString() }));
+
+      expect(res.status).toBe(409);
+      expect(res.body.message).toBe('Equipment is already booked during that period.');
+    });
+
+    it('allows only one of two concurrent overlapping bookings', async () => {
+      const results = await Promise.all([
+        call('post', '/api/bookings', alice, validBody()),
+        call('post', '/api/bookings', bob, validBody())
+      ]);
+
+      expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+      expect(await countBookings()).toBe(1);
+    });
+  });
 });
