@@ -3,6 +3,8 @@ const maintenanceService = require('../../src/services/maintenance.service');
 const { resetDatabase, createUser, createEquipment, hoursFromNow } = require('./helpers/db');
 
 const ONE_MINUTE = 60 * 1000;
+const PAST_DATE_MESSAGE = 'Maintenance cannot be scheduled for a past date.';
+const startOfToday = () => new Date(new Date().setHours(0, 0, 0, 0));
 
 describe('Maintenance Service Integration Tests', () => {
   let technician;
@@ -138,6 +140,27 @@ describe('Maintenance Service Integration Tests', () => {
       const history = await getHistory();
       expect(history.map((h) => h.old_status)).toEqual(['available', 'under_maintenance']);
     });
+
+    it.each([
+      ['a week ago', () => hoursFromNow(-168)],
+      ['yesterday', () => hoursFromNow(-24)],
+      ['one second before today', () => new Date(startOfToday().getTime() - 1000)]
+    ])('refuses a date of %s with 400 and writes nothing', async (_, pastDate) => {
+      await expect(
+        maintenanceService.create(validMaintenance({ scheduledAt: pastDate() }))
+      ).rejects.toMatchObject({ statusCode: 400, message: PAST_DATE_MESSAGE });
+
+      expect(await countMaintenance()).toBe(0);
+      expect((await getEquipment()).status).toBe('available');
+      expect(await getHistory()).toHaveLength(0);
+    });
+
+    it('accepts a time from the start of today', async () => {
+      const record = await maintenanceService.create(validMaintenance({ scheduledAt: startOfToday() }));
+
+      expect(record.status).toBe('scheduled');
+      expect((await getEquipment()).status).toBe('under_maintenance');
+    });
   });
 
   describe('list', () => {
@@ -265,6 +288,31 @@ describe('Maintenance Service Integration Tests', () => {
       await maintenanceService.update(record.id, { status: 'cancelled' });
 
       expect((await getEquipment()).status).toBe('under_maintenance');
+    });
+
+    it('refuses to reschedule a job to a past date and leaves it unchanged', async () => {
+      await expect(
+        maintenanceService.update(record.id, { scheduledAt: hoursFromNow(-24) })
+      ).rejects.toMatchObject({ statusCode: 400, message: PAST_DATE_MESSAGE });
+
+      expect((await getMaintenance(record.id)).scheduled_at).toEqual(record.scheduled_at);
+    });
+
+    it('allows a job to be rescheduled to today', async () => {
+      const today = startOfToday();
+
+      const updated = await maintenanceService.update(record.id, { scheduledAt: today });
+
+      expect(updated.scheduled_at).toEqual(today);
+    });
+
+    it('still completes a job whose date has since passed', async () => {
+      await db.query('UPDATE maintenance SET scheduled_at = $1 WHERE id = $2', [hoursFromNow(-48), record.id]);
+
+      const updated = await maintenanceService.update(record.id, { status: 'completed' });
+
+      expect(updated.status).toBe('completed');
+      expect((await getEquipment()).status).toBe('available');
     });
 
     it('records who completed the maintenance in the status history', async () => {
