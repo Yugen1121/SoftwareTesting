@@ -1,7 +1,6 @@
 jest.mock("../../src/repositories/booking.repository", () => ({
     create: jest.fn(),
     findById: jest.fn(),
-    list: jest.fn(),
     update: jest.fn()
 }));
 
@@ -73,5 +72,90 @@ describe("Booking creation service unit tests", () => {
         await expect(bookingService.create(data, user))
             .rejects.toThrow("Equipment is already booked during that period.");
         expect(bookingRepo.create).not.toHaveBeenCalled();
+    });
+});
+
+describe("Booking update service unit tests", () => {
+    beforeEach(() => {
+        bookingRepo.findById.mockResolvedValue(booking);
+        bookingRepo.update.mockResolvedValue({ ...booking, purpose: "Updated" });
+    });
+
+    it("should update the booking", async () => {
+        const result = await bookingService.update(100, { purpose: "Updated" }, user);
+
+        expect(result.purpose).toBe("Updated");
+        expect(bookingRepo.update).toHaveBeenCalledWith(100, { purpose: "Updated" }, client);
+    });
+
+    it("should reject a booking that does not exist", async () => {
+        bookingRepo.findById.mockResolvedValue(null);
+
+        await expect(bookingService.update(100, {}, user)).rejects.toMatchObject({ statusCode: 404 });
+    });
+
+    it("should reject a user updating someone else's booking", async () => {
+        await expect(bookingService.update(100, {}, { id: 2, role: "user" })).rejects.toMatchObject({ statusCode: 403 });
+    });
+
+    it("should reject a booking that is not confirmed", async () => {
+        bookingRepo.findById.mockResolvedValue({ ...booking, status: "cancelled" });
+
+        await expect(bookingService.update(100, {}, user)).rejects.toMatchObject({ statusCode: 409 });
+    });
+
+    it("should reject an end time before the start time", async () => {
+        await expect(bookingService.update(100, { endAt: hoursFromNow(23) }, user))
+            .rejects.toThrow("Booking end must be after start.");
+    });
+
+    it("should reject an update that conflicts with another booking", async () => {
+        client.query.mockResolvedValue({ rows: [{ id: 99 }] });
+
+        await expect(bookingService.update(100, { endAt: hoursFromNow(30) }, user))
+            .rejects.toThrow("Updated booking conflicts with another reservation.");
+        expect(bookingRepo.update).not.toHaveBeenCalled();
+    });
+});
+
+describe("Booking cancel service unit tests", () => {
+    beforeEach(() => {
+        bookingRepo.findById.mockResolvedValue(booking);
+        bookingRepo.update.mockResolvedValue({ ...booking, status: "cancelled" });
+    });
+
+    it("should cancel a future booking without touching the equipment", async () => {
+        const result = await bookingService.cancel(100, user);
+
+        expect(result.status).toBe("cancelled");
+        expect(bookingRepo.update).toHaveBeenCalledWith(100, { status: "cancelled" });
+        expect(db.withTransaction).not.toHaveBeenCalled();
+    });
+
+    it("should free the equipment when an active booking is cancelled", async () => {
+        bookingRepo.findById.mockResolvedValue({ ...booking, start_at: hoursFromNow(-1), end_at: hoursFromNow(1) });
+        equipmentRepo.findById.mockResolvedValue({ id: 10, status: "booked" });
+
+        await bookingService.cancel(100, user);
+
+        expect(equipmentRepo.updateStatus).toHaveBeenCalledWith(10, "available", client);
+        expect(client.query).toHaveBeenCalledWith(expect.stringContaining("equipment_status_history"), [10, 1]);
+    });
+
+    it("should reject a booking that does not exist", async () => {
+        bookingRepo.findById.mockResolvedValue(null);
+
+        await expect(bookingService.cancel(100, user)).rejects.toMatchObject({ statusCode: 404 });
+    });
+
+    it("should reject a user cancelling someone else's booking", async () => {
+        await expect(bookingService.cancel(100, { id: 2, role: "user" })).rejects.toMatchObject({ statusCode: 403 });
+    });
+
+    it("should reject a booking that is already cancelled", async () => {
+        bookingRepo.findById.mockResolvedValue({ ...booking, status: "cancelled" });
+
+        await expect(bookingService.cancel(100, user)).rejects.toMatchObject({ statusCode: 409 });
+        expect(bookingRepo.update).not.toHaveBeenCalled();
     });
 });
