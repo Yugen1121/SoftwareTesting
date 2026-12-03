@@ -136,4 +136,88 @@ describe('Booking Service Integration Tests', () => {
       expect(await countBookings()).toBe(1);
     });
   });
+
+  describe('list', () => {
+    it('only returns the logged in user\'s own bookings, even when another userId is given', async () => {
+      const aliceBooking = await insertBooking();
+      await insertBooking({ userId: bob.id, startAt: hoursFromNow(48), endAt: hoursFromNow(50) });
+
+      const res = await call('get', `/api/bookings?userId=${bob.id}`, alice);
+
+      expect(res.status).toBe(200);
+      expect(res.body.data.map((b) => b.id)).toEqual([aliceBooking.id]);
+      expect(res.body.data[0]).toMatchObject({ equipment_code: 'CAM-001', booked_by: 'Alice Booker' });
+    });
+
+    it('lets an admin see every booking and filter by status', async () => {
+      const confirmedBooking = await insertBooking();
+      const cancelledBooking = await insertBooking({ userId: bob.id, startAt: hoursFromNow(48), endAt: hoursFromNow(50), status: 'cancelled' });
+
+      const allRes = await call('get', '/api/bookings', admin);
+      const filteredRes = await call('get', '/api/bookings?status=cancelled', admin);
+
+      expect(allRes.body.data.map((b) => b.id)).toEqual([cancelledBooking.id, confirmedBooking.id]);
+      expect(filteredRes.body.data.map((b) => b.id)).toEqual([cancelledBooking.id]);
+    });
+  });
+
+  describe('update', () => {
+    let booking;
+
+    beforeEach(async () => {
+      booking = await insertBooking();
+    });
+
+    it('lets the owner reschedule their booking', async () => {
+      const endAt = hoursFromNow(28).toISOString();
+
+      const res = await call('put', `/api/bookings/${booking.id}`, alice, { endAt, purpose: 'Moved' });
+
+      expect(res.status).toBe(200);
+      expect(res.body.data).toMatchObject({ purpose: 'Moved', status: 'confirmed' });
+      expect(new Date(res.body.data.end_at)).toEqual(new Date(endAt));
+    });
+
+    it('does not let a user change someone else\'s booking, but an admin can', async () => {
+      const bobRes = await call('put', `/api/bookings/${booking.id}`, bob, { purpose: 'Hijacked' });
+      const adminRes = await call('put', `/api/bookings/${booking.id}`, admin, { purpose: 'Changed by admin' });
+
+      expect(bobRes.status).toBe(403);
+      expect(bobRes.body.message).toBe('You can only modify your own bookings.');
+      expect(adminRes.status).toBe(200);
+    });
+
+    it('returns 404 for a booking that does not exist', async () => {
+      const res = await call('put', '/api/bookings/999999', alice, { purpose: 'x' });
+
+      expect(res.status).toBe(404);
+      expect(res.body.message).toBe('Booking not found.');
+    });
+
+    it('rejects changing a booking that is not confirmed', async () => {
+      const cancelledBooking = await insertBooking({ startAt: hoursFromNow(48), endAt: hoursFromNow(50), status: 'cancelled' });
+
+      const res = await call('put', `/api/bookings/${cancelledBooking.id}`, alice, { purpose: 'Too late' });
+
+      expect(res.status).toBe(409);
+      expect(res.body.message).toBe('Only confirmed bookings can be changed.');
+    });
+
+    it('rejects a new end time that is before the existing start time', async () => {
+      const res = await call('put', `/api/bookings/${booking.id}`, alice, { endAt: hoursFromNow(23).toISOString() });
+
+      expect(res.status).toBe(400);
+      expect(res.body.message).toBe('Booking end must be after start.');
+    });
+
+    it('rejects moving the booking onto another confirmed booking', async () => {
+      await insertBooking({ userId: bob.id, startAt: hoursFromNow(30), endAt: hoursFromNow(32) });
+
+      const res = await call('put', `/api/bookings/${booking.id}`, alice, { endAt: hoursFromNow(31).toISOString() });
+
+      expect(res.status).toBe(409);
+      expect(res.body.message).toBe('Updated booking conflicts with another reservation.');
+      expect((await getBooking(booking.id)).end_at).toEqual(booking.end_at);
+    });
+  });
 });
