@@ -53,7 +53,6 @@ describe("Fault creation services unit test on", ()=>{
 
         const fault = await faultService.create(eq1, {id: 1})
         expect(fault).toBeDefined()
-        console.log(fault)
         expect(fault).toMatchObject({
             ...eq1, reportedBy: 1
         })
