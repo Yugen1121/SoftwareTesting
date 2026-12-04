@@ -9,6 +9,9 @@
     "migrate": "node src/database/migrate.js",
     "seed": "node src/database/seed.js",
     "test": "jest --runInBand",
+    "test:bdd": "cucumber-js",
+    "test:bdd:smoke": "cucumber-js --profile smoke",
+    "test:bdd:defects": "cucumber-js --profile defects",
     "test:integration": "jest --runInBand --config jest.config.js"
   },
   "engines": {
@@ -27,6 +30,7 @@
     "winston": "^3.17.0"
   },
   "devDependencies": {
+    "@cucumber/cucumber": "^12.9.0",
     "@testcontainers/postgresql": "^12.2.1",
     "@types/supertest": "^7.2.1",
     "cypress": "^16.4.0",
