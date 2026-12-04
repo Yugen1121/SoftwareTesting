@@ -250,5 +250,121 @@ describe('Maintenance page component tests', () => {
       expect(await screen.findByRole('heading', { name: 'Maintenance' })).toBeInTheDocument();
       expect(await screen.findByText('Insufficient permissions.')).toBeInTheDocument();
     });
+
+    it('treats a signed-in user with no role as having no maintenance actions', async () => {
+      localStorage.setItem('equiply_user', JSON.stringify({ id: 1, email: 'norole@example.com' }));
+      renderApp();
+
+      await rowFor('Replace battery');
+
+      expect(screen.queryByRole('button', { name: /schedule maintenance/i })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Mark complete' })).toBeNull();
+    });
+  });
+
+  describe('closing the form without saving', () => {
+    it.each([
+      ['Cancel', () => within(modal()).getByRole('button', { name: 'Cancel' })],
+      ['the X button', () => modal().querySelector('.modal-head button')]
+    ])('closes with %s and sends nothing', async (_, closeButton) => {
+      const user = userEvent.setup();
+      renderApp();
+      await user.click(await screen.findByRole('button', { name: /schedule maintenance/i }));
+
+      await user.click(closeButton());
+
+      expect(modal()).toBeNull();
+      expect(api.post).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('missing data', () => {
+    it('shows the equipment id when a job has no equipment name', async () => {
+      delete backend.jobs[0].equipment_name;
+      renderApp();
+
+      const row = await rowFor('Replace battery');
+
+      expect(within(row).getByText('1')).toBeInTheDocument();
+    });
+
+    it.each(['scheduledAt', 'scheduled_date', 'scheduledDate'])('reads the date from %s when scheduled_at is absent', async (field) => {
+      const value = backend.jobs[0].scheduled_at;
+      delete backend.jobs[0].scheduled_at;
+      backend.jobs[0][field] = value;
+      renderApp();
+
+      const row = await rowFor('Replace battery');
+
+      const date = new Date(value).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+      expect(within(row).getByText(date)).toBeInTheDocument();
+    });
+
+    it('shows a dash when a job has no date at all', async () => {
+      delete backend.jobs[0].scheduled_at;
+      renderApp();
+
+      const row = await rowFor('Replace battery');
+
+      expect(within(row).getByText('—')).toBeInTheDocument();
+    });
+
+    it('labels equipment that has no name by its id in the dropdown', async () => {
+      const user = userEvent.setup();
+      delete backend.equipment[2].name;
+      renderApp();
+
+      await user.click(await screen.findByRole('button', { name: /schedule maintenance/i }));
+
+      expect(await within(modal()).findByRole('option', { name: 'Equipment 3' })).toBeInTheDocument();
+    });
+  });
+
+  describe('lists with zero, one and many entries', () => {
+    const bodyRows = () => document.querySelectorAll('tbody tr');
+    const search = (user, text) => user.type(screen.getByPlaceholderText('Search records...'), text);
+
+    it('says there are no records when there are no jobs', async () => {
+      backend.jobs.splice(0);
+      renderApp();
+
+      expect(await screen.findByText('No records found')).toBeInTheDocument();
+      expect(bodyRows()).toHaveLength(0);
+    });
+
+    it('shows a single job as a single row', async () => {
+      backend.jobs.splice(1);
+      renderApp();
+
+      await rowFor('Replace battery');
+
+      expect(bodyRows()).toHaveLength(1);
+    });
+
+    it.each([
+      ['nothing', 'zzzz', 0],
+      ['one job', 'lamp', 1],
+      ['several jobs', 'p', 2]
+    ])('narrows the list to %s when searching', async (_, text, expected) => {
+      const user = userEvent.setup();
+      renderApp();
+      await rowFor('Replace battery');
+
+      await search(user, text);
+
+      expect(bodyRows()).toHaveLength(expected);
+    });
+
+    it.each([0, 1, 3])('offers %i equipment choices in the dropdown', async (count) => {
+      const user = userEvent.setup();
+      backend.equipment.splice(count);
+      renderApp();
+      await rowFor('Replace battery');
+
+      await user.click(screen.getByRole('button', { name: /schedule maintenance/i }));
+
+      const [equipmentSelect] = within(modal()).getAllByRole('combobox');
+      expect(within(equipmentSelect).getAllByRole('option')).toHaveLength(count + 1);
+    });
   });
 });

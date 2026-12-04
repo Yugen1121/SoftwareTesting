@@ -98,6 +98,11 @@ const installFakeBackend = () => {
   });
 };
 
+const useEquipment = (rows) => {
+  const original = api.get.getMockImplementation();
+  api.get.mockImplementation((path) => (path === '/equipment' ? respond({ rows }) : original(path)));
+};
+
 const signIn = (role) => {
   localStorage.setItem('equiply_token', 'test-token');
   localStorage.setItem('equiply_user', JSON.stringify({ id: 1, email: 'admin@example.com', role }));
@@ -271,5 +276,112 @@ describe('Fault report flow component tests', () => {
     await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/faults/3', { status: 'resolved' }));
     await goTo(user, 'Reports');
     await waitFor(async () => expect(await openFaultsCard()).toHaveTextContent('1'));
+  });
+
+  it('alerts the message from the API and leaves the fault open when resolving fails', async () => {
+    const user = userEvent.setup();
+    const alert = jest.spyOn(window, 'alert').mockImplementation(() => {});
+    api.patch.mockRejectedValueOnce({ response: { data: { message: 'Fault report not found.' } } });
+    renderApp();
+
+    const row = await rowFor('Screen flickers');
+    await user.click(within(row).getByRole('button', { name: 'Resolve' }));
+
+    await waitFor(() => expect(alert).toHaveBeenCalledWith('Fault report not found.'));
+    expect(within(await rowFor('Screen flickers')).getByText('Open')).toBeInTheDocument();
+    alert.mockRestore();
+  });
+
+  describe('closing the form without saving', () => {
+    it.each([
+      ['Cancel', (modal) => within(modal).getByRole('button', { name: 'Cancel' })],
+      ['the X button', (modal) => modal.querySelector('.modal-head button')]
+    ])('closes with %s and sends nothing', async (_, closeButton) => {
+      const user = userEvent.setup();
+      renderApp();
+      await user.click(await screen.findByRole('button', { name: /report a fault/i }));
+
+      await user.click(closeButton(document.querySelector('.modal')));
+
+      expect(document.querySelector('.modal')).toBeNull();
+      expect(api.post).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('missing data', () => {
+    it('does not offer Resolve to a signed-in user with no role', async () => {
+      localStorage.setItem('equiply_user', JSON.stringify({ id: 1, email: 'norole@example.com' }));
+      renderApp();
+
+      await rowFor('Screen flickers');
+
+      expect(screen.queryByRole('button', { name: 'Resolve' })).toBeNull();
+    });
+
+    it('shows the equipment id when a fault has no equipment name', async () => {
+      delete faults[0].equipment_name;
+      renderApp();
+
+      const row = await rowFor('Screen flickers');
+
+      expect(within(row).getByText('1')).toBeInTheDocument();
+    });
+
+    it('labels equipment that has no name by its id in the dropdown', async () => {
+      const user = userEvent.setup();
+      useEquipment([{ id: 7 }]);
+      renderApp();
+
+      await user.click(await screen.findByRole('button', { name: /report a fault/i }));
+
+      expect(await screen.findByRole('option', { name: 'Equipment 7' })).toBeInTheDocument();
+    });
+  });
+
+  describe('lists with zero, one and many entries', () => {
+    const bodyRows = () => document.querySelectorAll('tbody tr');
+
+    it('says there are no records when there are no faults', async () => {
+      faults.splice(0);
+      renderApp();
+
+      expect(await screen.findByText('No records found')).toBeInTheDocument();
+      expect(bodyRows()).toHaveLength(0);
+    });
+
+    it('shows a single fault as a single row', async () => {
+      faults.splice(1);
+      renderApp();
+
+      await rowFor('Screen flickers');
+
+      expect(bodyRows()).toHaveLength(1);
+    });
+
+    it.each([
+      ['nothing', 'zzzz', 0],
+      ['one fault', 'cracked', 1],
+      ['several faults', 'c', 2]
+    ])('narrows the list to %s when searching', async (_, text, expected) => {
+      const user = userEvent.setup();
+      renderApp();
+      await rowFor('Screen flickers');
+
+      await user.type(screen.getByPlaceholderText('Search records...'), text);
+
+      expect(bodyRows()).toHaveLength(expected);
+    });
+
+    it.each([0, 1, 2])('offers %i equipment choices in the dropdown', async (count) => {
+      const user = userEvent.setup();
+      useEquipment(equipment.slice(0, count));
+      renderApp();
+      await rowFor('Screen flickers');
+
+      await user.click(screen.getByRole('button', { name: /report a fault/i }));
+
+      const [equipmentSelect] = within(document.querySelector('.modal')).getAllByRole('combobox');
+      expect(within(equipmentSelect).getAllByRole('option')).toHaveLength(count + 1);
+    });
   });
 });

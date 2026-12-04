@@ -180,6 +180,31 @@ describe('Maintenance Repository Integration Tests', () => {
     });
   });
 
+  describe('hasOtherActive', () => {
+    it.each(['scheduled', 'in_progress'])('is true when another %s record exists for the equipment', async (status) => {
+      const current = await insertMaintenance({ scheduledAt: hoursFromNow(24) });
+      await insertMaintenance({ scheduledAt: hoursFromNow(48), status });
+
+      await expect(maintenanceRepository.hasOtherActive(equipment.id, current.id)).resolves.toBe(true);
+    });
+
+    it('is false when the only active record is the excluded one', async () => {
+      const current = await insertMaintenance({ scheduledAt: hoursFromNow(24) });
+      await insertMaintenance({ scheduledAt: hoursFromNow(-48), status: 'completed' });
+      await insertMaintenance({ scheduledAt: hoursFromNow(-24), status: 'cancelled' });
+
+      await expect(maintenanceRepository.hasOtherActive(equipment.id, current.id)).resolves.toBe(false);
+    });
+
+    it('ignores active records on other equipment', async () => {
+      const current = await insertMaintenance({ scheduledAt: hoursFromNow(24) });
+      const otherEquipment = await createEquipment({ code: 'CAM-001', name: 'Camera' });
+      await maintenanceRepository.create(validMaintenance({ equipmentId: otherEquipment.id }));
+
+      await expect(maintenanceRepository.hasOtherActive(equipment.id, current.id)).resolves.toBe(false);
+    });
+  });
+
   describe('update', () => {
     let record;
 
@@ -242,6 +267,28 @@ describe('Maintenance Repository Integration Tests', () => {
       expect(updated.status).toBe('scheduled');
       expect(updated.equipment_id).toBe(equipment.id);
       expect(updated.completed_at).toBeNull();
+    });
+
+    it('updates every updatable field in one call', async () => {
+      const otherTechnician = await createUser({ role: 'technician', fullName: 'Tina Technician' });
+      const scheduledAt = hoursFromNow(96);
+
+      const updated = await maintenanceRepository.update(record.id, {
+        technicianId: otherTechnician.id,
+        maintenanceType: 'Corrective repair',
+        description: 'Replace the fan',
+        scheduledAt,
+        status: 'completed'
+      });
+
+      expect(updated).toMatchObject({
+        technician_id: otherTechnician.id,
+        maintenance_type: 'Corrective repair',
+        description: 'Replace the fan',
+        status: 'completed'
+      });
+      expect(updated.scheduled_at.getTime()).toBe(scheduledAt.getTime());
+      expect(updated.completed_at).toBeInstanceOf(Date);
     });
 
     it('returns null when the record does not exist', async () => {
