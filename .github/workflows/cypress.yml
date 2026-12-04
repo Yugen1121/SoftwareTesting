@@ -53,7 +53,7 @@ jobs:
           working-directory: equipment-management-system
           install: false
           browser: electron
-          spec: cypress/e2e/maintenance.cy.js,cypress/e2e/signin.cy.js
+          spec: cypress/e2e/maintenance.cy.js,cypress/e2e/signin.cy.js,cypress/e2e/fault.cy.js
 
       - name: Upload failure screenshots
         if: failure()
