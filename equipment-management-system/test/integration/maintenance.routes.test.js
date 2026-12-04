@@ -6,6 +6,8 @@ const { resetDatabase, createUser, createEquipment, hoursFromNow } = require('./
 
 require('../../src/config/logger').silent = true;
 
+const PAST_DATE_MESSAGE = 'Maintenance cannot be scheduled for a past date.';
+
 describe('Maintenance Routes Integration Tests', () => {
   let admin;
   let manager;
@@ -21,7 +23,7 @@ describe('Maintenance Routes Integration Tests', () => {
     return { ...user, role, token: tokenFor(user, role) };
   };
 
-  // Sends request to the real Express app. user may be null for an anonymous request
+  // sends request to the real express app, user may be null for an anonymous request
   const call = (method, path, user, body) => {
     let req = request(app)[method](path);
     if (user) req = req.set('Authorization', `Bearer ${user.token}`);
@@ -136,7 +138,8 @@ describe('Maintenance Routes Integration Tests', () => {
       expect(history[0]).toMatchObject({
         old_status: 'available',
         new_status: 'under_maintenance',
-        reason: 'Maintenance scheduled'
+        reason: 'Maintenance scheduled',
+        changed_by: manager.id
       });
     });
 
@@ -176,6 +179,29 @@ describe('Maintenance Routes Integration Tests', () => {
       expect(res.body.data.status).toBe('scheduled');
       expect(res.body.data.completed_at).toBeNull();
     });
+
+    it('refuses a past date and creates nothing', async () => {
+      const res = await call('post', '/api/maintenance', manager, validBody({
+        scheduledAt: hoursFromNow(-24).toISOString()
+      }));
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({ success: false, message: PAST_DATE_MESSAGE });
+      expect(await countMaintenance()).toBe(0);
+      expect((await getEquipment()).status).toBe('available');
+      expect(await getHistory()).toHaveLength(0);
+    });
+
+    it('accepts a date of today', async () => {
+      const startOfToday = new Date(new Date().setHours(0, 0, 0, 0));
+
+      const res = await call('post', '/api/maintenance', manager, validBody({
+        scheduledAt: startOfToday.toISOString()
+      }));
+
+      expect(res.status).toBe(201);
+      expect((await getEquipment()).status).toBe('under_maintenance');
+    });
   });
 
   describe('GET /api/maintenance', () => {
@@ -210,17 +236,25 @@ describe('Maintenance Routes Integration Tests', () => {
       expect(res.body.data.map((row) => row.id)).toEqual([pastScheduled.id, pastInProgress.id]);
     });
 
-    // only the exact text "true" filters
-    it('does not treat overdue=TRUE or overdue=1 as a filter and returns every record', async () => {
-      await insertMaintenance({ scheduledAt: hoursFromNow(-48), status: 'scheduled' });
+    it('treats overdue=TRUE and overdue=1 the same as overdue=true', async () => {
+      const overdue = await insertMaintenance({ scheduledAt: hoursFromNow(-48), status: 'scheduled' });
       await insertMaintenance({ scheduledAt: hoursFromNow(24), status: 'scheduled' });
 
       for (const value of ['TRUE', '1']) {
         const res = await call('get', `/api/maintenance?overdue=${value}`, manager);
 
         expect(res.status).toBe(200);
-        expect(res.body.data).toHaveLength(2);
+        expect(res.body.data.map((row) => row.id)).toEqual([overdue.id]);
       }
+    });
+
+    it('returns every record for any other overdue value', async () => {
+      await insertMaintenance({ scheduledAt: hoursFromNow(-48), status: 'scheduled' });
+      await insertMaintenance({ scheduledAt: hoursFromNow(24), status: 'scheduled' });
+
+      const res = await call('get', '/api/maintenance?overdue=no', manager);
+
+      expect(res.body.data).toHaveLength(2);
     });
   });
 
@@ -258,13 +292,34 @@ describe('Maintenance Routes Integration Tests', () => {
       expect(await getHistory()).toHaveLength(1);
     });
 
-    // cancelling does not release the equipment
-    it('leaves the equipment under maintenance when the maintenance is cancelled', async () => {
+    it('puts the equipment back in service when the maintenance is cancelled', async () => {
       const res = await call('patch', `/api/maintenance/${record.id}`, manager, { status: 'cancelled' });
 
       expect(res.status).toBe(200);
       expect(res.body.data.status).toBe('cancelled');
-      expect((await getEquipment()).status).toBe('under_maintenance');
+      expect((await getEquipment()).status).toBe('available');
+      const history = await getHistory();
+      expect(history[1]).toMatchObject({ reason: 'Maintenance cancelled', changed_by: manager.id });
+    });
+
+    it('refuses to move a job to a past date', async () => {
+      const res = await call('patch', `/api/maintenance/${record.id}`, manager, {
+        scheduledAt: hoursFromNow(-24).toISOString()
+      });
+
+      expect(res.status).toBe(400);
+      expect(res.body.message).toBe(PAST_DATE_MESSAGE);
+      const { rows } = await db.query('SELECT scheduled_at FROM maintenance WHERE id = $1', [record.id]);
+      expect(rows[0].scheduled_at.toISOString()).toBe(record.scheduled_at);
+    });
+
+    it('lets a technician complete a job whose date has since passed', async () => {
+      await db.query('UPDATE maintenance SET scheduled_at = $1 WHERE id = $2', [hoursFromNow(-48), record.id]);
+
+      const res = await call('patch', `/api/maintenance/${record.id}`, technician, { status: 'completed' });
+
+      expect(res.status).toBe(200);
+      expect((await getEquipment()).status).toBe('available');
     });
 
     it('returns 404 for a record that does not exist', async () => {
