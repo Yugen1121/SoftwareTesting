@@ -1,4 +1,3 @@
-@R2
 Feature: Equipment booking
   As a registered user
   I want to reserve equipment for a period of time
@@ -28,13 +27,11 @@ Feature: Equipment booking
     When I book "LAP-001" from "tomorrow 12:00" to "tomorrow 14:00"
     Then the response status should be 201
 
-  @R5
   Scenario: A booking that starts now marks the equipment as booked
     When I book "LAP-001" from "1 hour ago" to "in 1 hour"
     Then the response status should be 201
     And equipment "LAP-001" should have status "booked"
 
-  @R5
   Scenario Outline: Equipment that is <status> cannot be booked
     Given equipment "CNC-001" exists with status "<status>"
     When I book "CNC-001" from "tomorrow 09:00" to "tomorrow 10:00"
@@ -46,14 +43,12 @@ Feature: Equipment booking
       | under_maintenance |
       | out_of_service    |
 
-  @R6
   Scenario: User sees only their own bookings
     Given I have booked "LAP-001" from "tomorrow 09:00" to "tomorrow 10:00"
     And "user2" has booked "LAP-001" from "tomorrow 11:00" to "tomorrow 12:00"
     When I list the bookings
     Then I should see 1 booking, all made by "user"
 
-  @R6
   Scenario: Manager sees everyone's bookings
     Given "user" has booked "LAP-001" from "tomorrow 09:00" to "tomorrow 10:00"
     And "user2" has booked "LAP-001" from "tomorrow 11:00" to "tomorrow 12:00"
@@ -74,21 +69,18 @@ Feature: Equipment booking
     Then the response status should be 409
     And the error message should be "Updated booking conflicts with another reservation."
 
-  @R6
   Scenario: User cannot reschedule another user's booking
     Given "user2" has booked "LAP-001" from "tomorrow 09:00" to "tomorrow 10:00"
     When I reschedule that booking to run from "tomorrow 14:00" to "tomorrow 15:00"
     Then the response status should be 403
     And the error message should be "You can only modify your own bookings."
 
-  @R6
   Scenario: User cannot cancel another user's booking
     Given "user2" has booked "LAP-001" from "tomorrow 09:00" to "tomorrow 10:00"
     When I cancel that booking
     Then the response status should be 403
     And the error message should be "You can only cancel your own bookings."
 
-  @R5
   Scenario: Cancelling a current booking frees the equipment
     Given I have booked "LAP-001" from "1 hour ago" to "in 1 hour"
     And equipment "LAP-001" should have status "booked"
@@ -111,35 +103,35 @@ Feature: Equipment booking
     Then the response status should be 409
     And the error message should be "Booking is not active."
 
-  @R5 @known-defect @DEF-15
+  @known-defect
   Scenario: A booking that starts now is recorded in the status history
     When I book "LAP-001" from "1 hour ago" to "in 1 hour"
     Then the status history for "LAP-001" should end with "available" to "booked" by "user"
 
-  @R5 @known-defect @DEF-21
+  @known-defect
   Scenario: Moving a booking so that it covers now marks the equipment as booked
     Given I have booked "LAP-001" from "tomorrow 09:00" to "tomorrow 10:00"
     When I reschedule that booking to run from "1 hour ago" to "in 1 hour"
     Then the response status should be 200
     And equipment "LAP-001" should have status "booked"
 
-  @R5 @known-defect @DEF-18
+  @known-defect
   Scenario: Equipment is available again once its booking has ended
     Given a booking of "LAP-001" by "user" ended an hour ago and left it marked as booked
     Then equipment "LAP-001" should have status "available"
 
-  @needs-clarification @DEF-19
+  @needs-clarification
   Scenario: A booking entirely in the past is rejected
     When I book "LAP-001" from "2 days ago" to "1 day ago"
     Then the response status should be 400
 
-  @needs-clarification @DEF-20
+  @needs-clarification
   Scenario: A free future slot can be booked while the equipment is in use now
     Given "user2" has booked "LAP-001" from "1 hour ago" to "in 1 hour"
     When I book "LAP-001" from "in 3 days" to "in 4 days"
     Then the response status should be 201
 
-  @R6 @needs-clarification @DEF-16
+  @needs-clarification
   Scenario: Technician cannot cancel a user's booking
     Given "user2" has booked "LAP-001" from "tomorrow 09:00" to "tomorrow 10:00"
     And I am signed in as "technician"

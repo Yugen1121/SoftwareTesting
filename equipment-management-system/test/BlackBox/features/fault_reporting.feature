@@ -1,4 +1,3 @@
-@R3
 Feature: Fault reporting
   As someone who uses the equipment
   I want to report faults and follow them to resolution
@@ -22,7 +21,6 @@ Feature: Fault reporting
     Then the response status should be 201
     And the fault severity should be "medium"
 
-  @R8
   Scenario: A fault for unknown equipment is rejected
     Given I am signed in as "user"
     When I report a fault on equipment that does not exist
@@ -30,7 +28,6 @@ Feature: Fault reporting
     And the error message should be "Equipment not found."
     And 0 faults should be recorded
 
-  @R8
   Scenario Outline: A fault with an invalid <field> is rejected
     Given I am signed in as "user"
     When I report a fault on "MIC-001" saying "<description>" with severity "<severity>"
@@ -72,7 +69,6 @@ Feature: Fault reporting
     Then the fault status should be "open"
     And the fault should have no resolved date
 
-  @R6
   Scenario: A fault cannot be assigned to an ordinary user
     Given "user" has reported a fault on "MIC-001" saying "Lens is cracked"
     And I am signed in as "manager"

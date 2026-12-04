@@ -1,4 +1,3 @@
-@R7
 Feature: Reporting
   As someone responsible for the lab
   I want summaries of availability, faults and maintenance
@@ -27,7 +26,6 @@ Feature: Reporting
       | overdue maintenance         | 0 |
       | active bookings             | 0 |
 
-  @R3 @R4
   Scenario: The summary reflects outstanding faults and overdue maintenance
     Given "user" has reported a fault on "LAP-001" saying "Screen is cracked"
     And "user" has reported a fault on "LAP-002" saying "Battery will not charge"
@@ -41,7 +39,6 @@ Feature: Reporting
       | outstanding faults  | 1 |
       | overdue maintenance | 1 |
 
-  @R2
   Scenario: The summary counts only bookings that are still active
     Given "user" has booked "LAP-001" from "tomorrow 09:00" to "tomorrow 10:00"
     And "user" has booked "LAP-002" from "tomorrow 09:00" to "tomorrow 10:00"
@@ -50,7 +47,6 @@ Feature: Reporting
     Then the summary should show:
       | active bookings | 1 |
 
-  @R4
   Scenario: Maintenance activity is grouped by status
     Given the following past and future maintenance records exist for "CNC-001":
       | job    | when       | status    |
@@ -68,7 +64,6 @@ Feature: Reporting
     Then the counts by status should be:
       | status | count |
 
-  @R4 @R5
   Scenario: Reports follow a maintenance job from scheduling to completion
     Given "calibration" maintenance is already scheduled on "LAP-001" for "tomorrow 09:00"
     When I view the summary report
@@ -85,7 +80,6 @@ Feature: Reporting
       | status    | count |
       | completed | 1     |
 
-  @R1
   Scenario: Any signed-in user can see equipment availability
     Given I am signed in as "user"
     When I view equipment availability
@@ -96,7 +90,7 @@ Feature: Reporting
       | under_maintenance | 1     |
       | out_of_service    | 1     |
 
-  @R6 @known-defect @DEF-57
+  @known-defect
   Scenario Outline: Manager can view the <report> report
     Given I am signed in as "manager"
     When I send a GET request to "/api/reports/<path>"
@@ -107,7 +101,7 @@ Feature: Reporting
       | summary              | summary              |
       | maintenance activity | maintenance-activity |
 
-  @R6 @known-defect @DEF-57
+  @known-defect
   Scenario Outline: Technician cannot view the <report> report
     Given I am signed in as "technician"
     When I send a GET request to "/api/reports/<path>"

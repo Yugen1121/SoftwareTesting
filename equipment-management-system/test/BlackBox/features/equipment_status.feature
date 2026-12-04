@@ -1,4 +1,3 @@
-@R5
 Feature: Equipment status
   As a technician
   I want equipment to move only between sensible states
@@ -31,7 +30,6 @@ Feature: Equipment status
       | out_of_service    | under_maintenance | 1       |
       | out_of_service    | out_of_service    | 0       |
 
-  @R8
   Scenario Outline: Changing status from <from> to <to> is refused
     Given equipment "EQ-1" exists with status "<from>"
     When I change the status of "EQ-1" to "<to>" with reason "Routine change"
@@ -52,7 +50,6 @@ Feature: Equipment status
     Then the status history for "EQ-1" should end with "available" to "out_of_service" by "technician"
     And the latest status history reason for "EQ-1" should be "Dropped on the floor"
 
-  @R8
   Scenario: An unknown status is rejected
     Given equipment "EQ-1" exists with status "available"
     When I change the status of "EQ-1" to "lost" with reason "Cannot find it"

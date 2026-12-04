@@ -1,4 +1,3 @@
-@R1
 Feature: Equipment inventory
   As a manager of the lab
   I want to keep accurate records of equipment
@@ -17,7 +16,6 @@ Feature: Equipment inventory
       | location | Biology Lab |
       | status   | available   |
 
-  @R8
   Scenario: Duplicate equipment code is rejected
     Given equipment "MIC-001" exists with status "available"
     And I am signed in as "manager"
@@ -79,7 +77,6 @@ Feature: Equipment inventory
     Then the response status should be 200
     And equipment "MIC-001" should no longer exist
 
-  @R8
   Scenario: Equipment with bookings cannot be deleted
     Given equipment "MIC-001" exists with status "available"
     And "user" has booked "MIC-001" from "tomorrow 09:00" to "tomorrow 10:00"
@@ -89,14 +86,13 @@ Feature: Equipment inventory
     And the error message should be "This record cannot be deleted because other records depend on it."
     And equipment "MIC-001" should still exist
 
-  @R8
   Scenario: Viewing equipment that does not exist
     Given I am signed in as "user"
     When I view equipment with id "999999"
     Then the response status should be 404
     And the error message should be "Equipment not found."
 
-  @known-defect @DEF-24
+  @known-defect
   Scenario: A percent sign in a search is matched literally
     Given the following equipment exists:
       | code    | name              | location |
@@ -106,7 +102,7 @@ Feature: Equipment inventory
     When I search equipment with "search=%25"
     Then the equipment results should be "PRS-001"
 
-  @known-defect @DEF-07
+  @known-defect
   Scenario: A page size of zero is raised to the minimum of one
     Given 3 pieces of equipment exist
     And I am signed in as "user"
