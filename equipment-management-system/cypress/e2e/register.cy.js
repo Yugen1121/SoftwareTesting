@@ -90,4 +90,23 @@ describe('Register validation and sign-out', () => {
       cy.contains('h1', 'Good to see you').should('be.visible');
     });
   });
+
+  describe('Sign-out', () => {
+    it('removes the user details and sends the user back to sign in', () => {
+      cy.viewport(1280, 900);
+      signIn('admin@example.com', 'Admin@123');
+      cy.window().its('localStorage.equiply_token').should('exist');
+
+      cy.get('button[title="Sign out"]').click();
+
+      cy.url().should('include', '/login');
+      cy.window().then((win) => {
+        expect(win.localStorage.getItem('equiply_token')).to.be.null;
+        expect(win.localStorage.getItem('equiply_user')).to.be.null;
+      });
+
+      cy.visit(`${baseUrl}/bookings`);
+      cy.url().should('include', '/login');
+    });
+  });
 });
