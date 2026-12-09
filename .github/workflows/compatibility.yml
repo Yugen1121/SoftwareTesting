@@ -1,0 +1,239 @@
+name: Compatibility
+
+# Runs the backend tests on Node 22 and 24 with PostgreSQL 16 and 17,
+# checks that the backend itself still runs on Node 20 (the test tools need Node 22 or newer),
+# builds and tests the frontend on Node 20, 22 and 24,
+# and runs the Cypress tests in Chrome (cypress.yml runs them in Electron)
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compatibility-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend on Node ${{ matrix.node }} and ${{ matrix.postgres }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: equipment-management-system
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+        postgres: ['postgres:16-alpine', 'postgres:17-alpine']
+    env:
+      TEST_POSTGRES_IMAGE: ${{ matrix.postgres }}
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js ${{ matrix.node }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: equipment-management-system/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+        env:
+          CYPRESS_INSTALL_BINARY: 0
+
+      - name: Run the Jest tests (unit, integration, security, reliability)
+        run: npm test
+
+      - name: Run the BDD scenarios
+        run: npm run test:bdd
+
+  backend-node20:
+    name: Backend runtime on Node 20
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: equipment-management-system
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: equipment_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d equipment_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/equipment_test
+      PORT: 3000
+      NODE_ENV: test
+      DB_SSL: false
+      BCRYPT_ROUNDS: 4
+      JWT_SECRET: ci-test-secret-do-not-use-in-production-0123456789
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: equipment-management-system/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+        env:
+          CYPRESS_INSTALL_BINARY: 0
+
+      - name: Run the unit tests
+        run: npx jest --runInBand --config '{"testEnvironment":"node","testMatch":["**/test/unit/**/*.test.js"]}'
+
+      - name: Run database migrations
+        run: npm run migrate
+
+      - name: Start the server
+        run: node src/server.js > "$RUNNER_TEMP/backend.log" 2>&1 &
+
+      - name: Wait for the server
+        run: npx wait-on http://127.0.0.1:3000/health --timeout 60000
+
+      - name: Register, sign in and list equipment
+        run: |
+          curl -fsS -X POST http://127.0.0.1:3000/api/auth/register -H 'Content-Type: application/json' -d '{"fullName":"Node Twenty","email":"node20@example.com","password":"StrongP@ss1"}'
+          TOKEN=$(curl -fsS -X POST http://127.0.0.1:3000/api/auth/login -H 'Content-Type: application/json' -d '{"email":"node20@example.com","password":"StrongP@ss1"}' | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).data.token))")
+          curl -fsS http://127.0.0.1:3000/api/equipment -H "Authorization: Bearer $TOKEN"
+
+      - name: Stop the server
+        if: always()
+        run: pkill -f "node src/server.js" || true
+
+  frontend:
+    name: Frontend on Node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: equipment-management-frontend
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22, 24]
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js ${{ matrix.node }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: equipment-management-frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build the frontend
+        run: npm run build
+
+      - name: Run the frontend tests
+        run: npm test
+
+  cypress-chrome:
+    name: Cypress in Chrome
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: equipment_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d equipment_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/equipment_test
+      PORT: 3000
+      NODE_ENV: test
+      JWT_SECRET: ci-test-secret-do-not-use-in-production-0123456789
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            equipment-management-system/package-lock.json
+            equipment-management-frontend/package-lock.json
+
+      - name: Install backend and Cypress dependencies
+        working-directory: equipment-management-system
+        run: npm ci
+
+      - name: Install frontend dependencies
+        working-directory: equipment-management-frontend
+        run: npm ci
+
+      - name: Run database migrations
+        working-directory: equipment-management-system
+        run: npm run migrate
+
+      - name: Start backend server
+        working-directory: equipment-management-system/src
+        run: node server.js > "$RUNNER_TEMP/backend.log" 2>&1 &
+
+      - name: Start frontend dev server
+        working-directory: equipment-management-frontend
+        run: npm run dev -- --host 127.0.0.1 --port 5173 > "$RUNNER_TEMP/frontend.log" 2>&1 &
+
+      - name: Wait for backend and frontend
+        run: npx wait-on tcp:127.0.0.1:${{ env.PORT }} http://127.0.0.1:5173 --timeout 60000
+
+      - name: Run Cypress tests in Chrome
+        uses: cypress-io/github-action@v6
+        with:
+          working-directory: equipment-management-system
+          install: false
+          browser: chrome
+          spec: cypress/e2e/maintenance.cy.js,cypress/e2e/signin.cy.js,cypress/e2e/fault.cy.js
+
+      - name: Upload failure screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cypress-chrome-screenshots
+          path: equipment-management-system/cypress/screenshots
+          if-no-files-found: ignore
+
+      - name: Stop background servers
+        if: always()
+        run: |
+          pkill -f "node server.js" || true
