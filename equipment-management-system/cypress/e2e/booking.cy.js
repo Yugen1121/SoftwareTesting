@@ -82,4 +82,43 @@ describe('Equipment booking, cancelling and Reports updates', () => {
         .forEach((booking) => apiRequest('DELETE', `/bookings/${booking.id}`));
     });
   });
+
+  it('creates a booking through the form, shows it as confirmed, and increases Active bookings in Reports', () => {
+    createEquipment().then((equipment) => {
+      readReports().then((initial) => {
+        openBookingForm(equipment.id, 24, 26);
+        cy.get('.modal').should('not.exist');
+
+        cy.contains('tr', equipment.name).find('.status').should('have.text', 'Confirmed');
+        expectEquipmentStatus(equipment.code, 'Available');
+        readReports().should('deep.equal', { ...initial, activeBookings: initial.activeBookings + 1 });
+      });
+    });
+  });
+
+  it('marks equipment as booked while a booking is in progress and frees it again when the booking is cancelled', () => {
+    createEquipment().then((equipment) => {
+      readReports().then((initial) => {
+        openBookingForm(equipment.id, -1, 2);
+        cy.get('.modal').should('not.exist');
+
+        expectEquipmentStatus(equipment.code, 'Booked');
+        readReports().should('deep.equal', {
+          available: initial.available - 1,
+          activeBookings: initial.activeBookings + 1
+        });
+
+        visitSignedIn('/bookings');
+        cy.on('window:confirm', (text) => {
+          expect(text).to.equal('Cancel this booking?');
+          return true;
+        });
+        cy.contains('tr', equipment.name).contains('button', 'Cancel').click();
+        cy.contains('tr', equipment.name).find('.status').should('have.text', 'Cancelled');
+
+        expectEquipmentStatus(equipment.code, 'Available');
+        readReports().should('deep.equal', initial);
+      });
+    });
+  });
 });
