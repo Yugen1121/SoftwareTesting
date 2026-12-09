@@ -1,86 +1,190 @@
-const db = require("../../src/database/connection");
-const userRepo = require("../../src/repositories/user.repository");
-const userData = require("./helpers/models/users");
 
-describe("User integration test", () => {
-  let client;
-  let existingUsers;
+const db = require('../../src/database/connection');
+const userRepo = require('../../src/repositories/user.repository');
 
-  beforeEach(async () => {
-    client = await db.pool.connect();
-    await client.query("BEGIN");
-    existingUsers = await userRepo.list(client);
-  });
+describe('User Repository Integration Tests', () => {
+    let client;
+    let existingUsers;
 
-  afterEach(async () => {
-    try {
-      await client.query("ROLLBACK");
-    } finally {
-      client.release();
-    }
-  });
+    const makeUser = (suffix, role = 'user') => ({
+        fullName: `Test User ${suffix}`,
+        email: `test.${suffix}.${Date.now()}@example.com`,
+        passwordHash: 'hashedPassword123!',
+        role
+    });
 
-  afterAll(async () => {
-    await db.pool.end();
-  });
+    beforeEach(async () => {
+        client = await db.pool.connect();
 
-  const freshUser = (template) => {
-    const taken = existingUsers.some((u) => u.email === template.email);
-    return taken
-      ? { ...template, email: `${Date.now()}.${template.email}` }
-      : { ...template };
-  };
+        await client.query('BEGIN');
 
-  it("creates the correct user", async () => {
-    const input = freshUser(userData.user1);
-    const user = await userRepo.create(input, client);
+        existingUsers = await userRepo.list(client);
+    });
 
-    expect(user).toBeDefined();
-    expect(user.fullName).toBe(input.full_name);
-    expect(user.email).toBe(input.email);
-  });
+    afterEach(async () => {
+        try {
+            await client.query('ROLLBACK');
+        } finally {
+            client.release();
+        }
+    });
 
-  it("returns the correct user using findById", async () => {
-    const created = await userRepo.create(freshUser(userData.user2), client);
-    const user = await userRepo.findById(created.id, client);
+    afterAll(async () => {
+        await db.pool.end();
+    });
 
-    expect(user).toBeDefined();
-    expect(user.id).toBe(created.id);
-    expect(user.full_name).toBe(created.full_name);
-    expect(user.email).toBe(created.email);
-  });
+    // FIND BY EMAIL
 
-  it("returns the correct user using findByEmail", async () => {
-    const created = await userRepo.create(freshUser(userData.user2), client);
-    const user = await userRepo.findByEmail(created.email, client);
+    describe('findByEmail', () => {
+        it('should return a user when email exists', async () => {
+            const input = makeUser('email');
 
-    expect(user).toBeDefined();
-    expect(user.id).toBe(created.id);
-    expect(user.full_name).toBe(created.full_name);
-    expect(user.email).toBe(created.email);
-  });
+            const created = await userRepo.create(input, client);
 
-  it("returns the correct users list", async () => {
-    const baseline = existingUsers.length;
+            const user = await userRepo.findByEmail(
+                created.email,
+                client
+            );
 
-    const created = [];
-    for (const template of [userData.user1, userData.user2, userData.user3]) {
-      created.push(await userRepo.create(freshUser(template), client));
-    }
+            expect(user).toBeDefined();
+            expect(user.id).toBe(created.id);
+            expect(user.email).toBe(created.email);
+            expect(user.full_name).toBe(input.fullName);
+            expect(user.role).toBe(input.role);
+        });
 
-    const users = await userRepo.list(client);
+        it('should return null when email does not exist', async () => {
+            const user = await userRepo.findByEmail(
+                'nonexistent.user.123456@example.com',
+                client
+            );
 
-    expect(Array.isArray(users)).toBe(true);
-    expect(users.length).toBe(baseline + 3);
-    for (const expected of created) {
-      const found = users.find((u) => u.id === expected.id);
-      expect(found).toBeDefined();
-      expect(found.email).toBe(expected.email);
-      expect(found.full_name).toBe(expected.full_name);
-    }
+            expect(user).toBeNull();
+        });
+    });
 
-    for (const old of existingUsers) {
-      expect(users.some((u) => u.id === old.id)).toBe(true);
-    }
-  });
+    // FIND BY ID
+
+    describe('findById', () => {
+        it('should return a user when ID exists', async () => {
+            const input = makeUser('id');
+
+            const created = await userRepo.create(input, client);
+
+            const user = await userRepo.findById(
+                created.id,
+                client
+            );
+
+            expect(user).toBeDefined();
+            expect(user.id).toBe(created.id);
+            expect(user.full_name).toBe(input.fullName);
+            expect(user.email).toBe(input.email);
+            expect(user.role).toBe(input.role);
+        });
+
+        it('should return null when ID does not exist', async () => {
+            const user = await userRepo.findById(
+                -999999,
+                client
+            );
+
+            expect(user).toBeNull();
+        });
+    });
+
+    // CREATE
+
+    describe('create', () => {
+        it('should create a user successfully', async () => {
+            const input = makeUser('create');
+
+            const user = await userRepo.create(input, client);
+
+            expect(user).toBeDefined();
+            expect(user.id).toBeDefined();
+            expect(user.full_name).toBe(input.fullName);
+            expect(user.email).toBe(input.email);
+            expect(user.created_at).toBeDefined();
+        });
+
+        it('should use the default role when role is omitted', async () => {
+            const input = makeUser('default');
+
+            delete input.role;
+
+            const user = await userRepo.create(input, client);
+
+            expect(user).toBeDefined();
+            expect(user.id).toBeDefined();
+
+            const found = await userRepo.findById(
+                user.id,
+                client
+            );
+
+            expect(found.role).toBe('user');
+        });
+
+        it('should create a user with an explicitly provided role', async () => {
+            const input = makeUser('explicit', 'admin');
+
+            const user = await userRepo.create(input, client);
+
+            const found = await userRepo.findById(
+                user.id,
+                client
+            );
+
+            expect(found.role).toBe('admin');
+        });
+    });
+
+    // LIST
+
+    describe('list', () => {
+        it('should return all users', async () => {
+            const inputs = [
+                makeUser('list1'),
+                makeUser('list2'),
+                makeUser('list3')
+            ];
+
+            const created = [];
+
+            for (const input of inputs) {
+                created.push(
+                    await userRepo.create(input, client)
+                );
+            }
+
+            const users = await userRepo.list(client);
+
+            expect(Array.isArray(users)).toBe(true);
+
+            expect(users.length).toBe(
+                existingUsers.length + 3
+            );
+
+            for (const expected of created) {
+                const found = users.find(
+                    user => user.id === expected.id
+                );
+
+                expect(found).toBeDefined();
+                expect(found.email).toBe(expected.email);
+                expect(found.full_name).toBe(expected.full_name);
+            }
+        });
+
+        it('should return an array when no users are available', async () => {
+            const users = await userRepo.list({
+                query: jest.fn().mockResolvedValue({
+                    rows: []
+                })
+            });
+
+            expect(users).toEqual([]);
+        });
+    });
 });
