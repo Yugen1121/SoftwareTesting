@@ -35,4 +35,59 @@ describe('Register validation and sign-out', () => {
     cy.contains('button', 'Sign in').click();
     cy.url().should('not.include', '/login');
   };
+
+  describe('Register', () => {
+    beforeEach(() => {
+      cy.visit(`${baseUrl}/register`);
+    });
+
+    describe('Invalid email validation', () => {
+      invalidEmails.forEach(({ label, value, nativeInvalid }) => {
+        it(`rejects ${label} (${value})`, () => {
+          fillRegisterForm(value, validPassword);
+
+          if (nativeInvalid) {
+            cy.get('input[type="email"]').then(($input) => {
+              expect($input[0].checkValidity()).to.be.false;
+            });
+          } else {
+            cy.get('.error-box').should('be.visible').and('not.be.empty');
+          }
+
+          cy.url().should('include', '/register');
+        });
+      });
+    });
+
+    describe('Invalid password validation', () => {
+      invalidPasswords.forEach(({ label, value }) => {
+        it(`rejects password ${label} (${value})`, () => {
+          fillRegisterForm(uniqueEmail('password'), value);
+
+          cy.get('.error-box').should('be.visible').and('not.be.empty');
+          cy.url().should('include', '/register');
+        });
+      });
+    });
+
+    it('rejects an email that is already registered', () => {
+      const email = uniqueEmail('duplicate');
+      cy.request('POST', `${apiUrl}/auth/register`, { fullName, email, password: validPassword });
+
+      fillRegisterForm(email, validPassword);
+
+      cy.get('.error-box').should('have.text', 'Email is already registered.');
+      cy.url().should('include', '/register');
+    });
+
+    it('registers with a valid email and password and can then sign in', () => {
+      const email = uniqueEmail('valid');
+
+      fillRegisterForm(email, validPassword);
+
+      cy.url().should('include', '/login');
+      signIn(email, validPassword);
+      cy.contains('h1', 'Good to see you').should('be.visible');
+    });
+  });
 });
