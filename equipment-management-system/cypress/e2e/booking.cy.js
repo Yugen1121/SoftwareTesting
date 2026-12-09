@@ -121,4 +121,24 @@ describe('Equipment booking, cancelling and Reports updates', () => {
       });
     });
   });
+
+  it('does not allow a booking that overlaps an existing booking on the same equipment', () => {
+    createEquipment().then((equipment) => {
+      apiRequest('POST', '/bookings', {
+        equipmentId: equipment.id,
+        startAt: hoursFromNow(24).toISOString(),
+        endAt: hoursFromNow(26).toISOString()
+      });
+
+      readReports().then((initial) => {
+        openBookingForm(equipment.id, 25, 27);
+
+        cy.get('.modal .error-box').should('have.text', overlapMessage);
+        apiRequest('GET', '/bookings').then((response) => {
+          expect(response.body.data.filter((booking) => booking.equipment_id === equipment.id)).to.have.length(1);
+        });
+        readReports().should('deep.equal', initial);
+      });
+    });
+  });
 });
