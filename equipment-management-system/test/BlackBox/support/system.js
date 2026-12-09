@@ -11,7 +11,7 @@ const guard = () => {
 };
 
 exports.start = async () => {
-  state.container = await new PostgreSqlContainer('postgres:17-alpine')
+  state.container = await new PostgreSqlContainer(process.env.TEST_POSTGRES_IMAGE || 'postgres:17-alpine')
     .withDatabase('bdd_test')
     .withUsername('test_user')
     .withPassword('test_password')

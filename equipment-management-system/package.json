@@ -12,7 +12,16 @@
     "test:bdd": "cucumber-js",
     "test:bdd:smoke": "cucumber-js --profile smoke",
     "test:bdd:defects": "cucumber-js --profile defects",
-    "test:integration": "jest --runInBand --config jest.config.js"
+    "perf": "node test/performance/run.js all",
+    "perf:smoke": "node test/performance/run.js smoke",
+    "perf:load": "node test/performance/run.js load",
+    "perf:stress": "node test/performance/run.js stress",
+    "perf:spike": "node test/performance/run.js spike",
+    "perf:race": "node test/performance/run.js booking-race",
+    "perf:server": "node test/performance/serve.js",
+    "test:integration": "jest --runInBand --config jest.config.js",
+    "lint": "eslint .",
+    "audit": "npm audit --audit-level=high"
   },
   "engines": {
     "node": ">=20"
@@ -31,9 +40,14 @@
   },
   "devDependencies": {
     "@cucumber/cucumber": "^12.9.0",
+    "@eslint/js": "^9.39.5",
     "@testcontainers/postgresql": "^12.2.1",
     "@types/supertest": "^7.2.1",
     "cypress": "^16.4.0",
+    "eslint": "^9.39.5",
+    "eslint-plugin-jest": "^29.17.2",
+    "eslint-plugin-security": "^4.2.1",
+    "globals": "^17.15.0",
     "jest": "^29.7.0",
     "nodemon": "^3.1.7",
     "supertest": "^7.3.2"
