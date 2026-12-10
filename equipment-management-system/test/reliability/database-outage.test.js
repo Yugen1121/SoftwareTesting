@@ -111,8 +111,16 @@ describe('Reliability: the API when its database goes away', () => {
   });
 
   describe('when the database accepts connections but never answers', () => {
-    it('gives up after the connection timeout instead of hanging', async () => {
+    // Going silent also drops the open connections. Without the pause, a request
+    // can reach the API before its pool has noticed, and fail at once on a dead
+    // connection instead of waiting for the connection timeout.
+    const goSilent = async () => {
       stack.proxy.setBlackhole(true);
+      await sleep(300);
+    };
+
+    it('gives up after the connection timeout instead of hanging', async () => {
+      await goSilent();
 
       const res = await get('/api/equipment', { timeoutMs: 15000 });
 
@@ -124,7 +132,7 @@ describe('Reliability: the API when its database goes away', () => {
     });
 
     it('recovers when the database starts answering again', async () => {
-      stack.proxy.setBlackhole(true);
+      await goSilent();
       await get('/api/equipment', { timeoutMs: 15000 });
 
       stack.proxy.setBlackhole(false);
