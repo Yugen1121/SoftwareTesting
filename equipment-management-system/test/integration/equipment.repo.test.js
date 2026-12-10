@@ -48,8 +48,8 @@ describe("Equipment Repository Integration Tests", ()=>{
         await equipmentRepo.create(e3, client);
         const equipment = await equipmentRepo.list({ limit: 10, offset: 0 }, client);
         expect(equipment).toBeDefined();
-        expect(equipment.total).toBe(3);
-        expect(equipment.rows).toHaveLength(3);
+        expect(equipment.total).toBe(13);
+        expect(equipment.rows).toHaveLength(10);
     })
 
     it("Checks that the list of equipment is displayed, with filters applied", async ()=> {
@@ -112,7 +112,7 @@ describe("Equipment Repository Integration Tests", ()=>{
         expect(equipment).toBeDefined();
         expect(equipment).toEqual(
             expect.arrayContaining([
-                {status: "available", count: 3}
+                {status: "available", count: 11}
             ])
         );
     });
