@@ -63,9 +63,12 @@ jobs:
         run: npm run migrate
 
 
+      # All specs share one server, and together they pass the 300 requests per
+      # 15 minutes limit. perf-server.js starts the same app with a raised limit.
+      # The limit itself is tested in test/security/abuse.test.js.
       - name: Start backend server
-        working-directory: equipment-management-system/src
-        run: node server.js > "$RUNNER_TEMP/backend.log" 2>&1 &
+        working-directory: equipment-management-system
+        run: node test/performance/support/perf-server.js > "$RUNNER_TEMP/backend.log" 2>&1 &
 
       - name: Start frontend dev server
         working-directory: equipment-management-frontend
